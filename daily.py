@@ -82,18 +82,23 @@ def sort_out(net, found):
         ad["warnings"] = rules.warnings(ad, mine)
         store.add(ad, "removed" if reason else "new", reason)
         new, removed = new + (not reason), removed + bool(reason)
-    log(f"{len(ads)} ads found: {new} new to review, {removed} removed by the rules, {len(ads) - new - removed} already known", "ok")
+    log(f"{len(ads)} ads found: {new} new to review, {removed} removed by the rules, {len(ads) - new - removed} repeats", "ok")
 
 
 def judge_waiting():
     if not llm.ready():
         log("Not judging: Claude isn't connected. Run claude setup-token and put the token in .env", "warn")
         return
+    before = dict(llm.used)
     try:
         judge_new()
         write_messages()
     except llm.Busy as e:
         log(f"Claude's limit is reached or it's busy ({e}). The rest wait for the next run", "warn")
+    finally:
+        requests, read, written = (llm.used[k] - before[k] for k in ("requests", "read", "written"))
+        if requests:
+            log(f"Claude used {read:,} tokens reading and {written:,} writing, in {requests} request(s)")
 
 
 def judge_new():

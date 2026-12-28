@@ -15,7 +15,7 @@ schedule → 41 company job boards + Himalayas + Adzuna → rules → SQLite
 - **Fails safely:** if the LLM is out of quota, jobs wait for the next run. Failed runs show on the dashboard, and the database is backed up daily.
 - **Swappable LLM:** one small file holds the LLM call. It uses Claude now.
 
-**Status:** new. Tested with made-up ads; live runs are next.
+**Status:** new. Works on live job sites since 28 December 2026; the rules and prompts are still being tuned.
 
 Stack: Python, FastAPI, SQLite, Claude, Svelte 5, Tailwind, Docker Compose.
 

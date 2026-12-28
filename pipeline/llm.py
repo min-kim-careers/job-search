@@ -10,6 +10,9 @@ from pathlib import Path
 MODEL = os.environ.get("CLAUDE_MODEL") or "haiku"
 
 
+used = {"requests": 0, "read": 0, "written": 0}  # tokens since the app started
+
+
 class Busy(Exception):
     """Plan limit reached or service overloaded: stop, and try again on the next run."""
 
@@ -47,6 +50,10 @@ def ask(prompt, text, schema):
         reply = json.loads(done.stdout)
     except ValueError:
         raise RuntimeError(f"Claude gave no usable answer: {(done.stderr or done.stdout).strip()[:200]}") from None
+    used["requests"] += 1
+    for m in (reply.get("modelUsage") or {}).values():
+        used["read"] += sum(m.get(k, 0) for k in ("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens"))
+        used["written"] += m.get("outputTokens", 0)
     if reply.get("is_error"):
         why, code = str(reply.get("result") or reply.get("subtype"))[:200], reply.get("api_error_status")
         if code in (401, 403):

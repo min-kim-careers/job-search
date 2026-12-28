@@ -87,8 +87,11 @@
       if (id === openId) job = found
     })
   })
+  // follow new log lines, but only while the log is already at the bottom, so you can scroll up to read
+  let atEnd = true
+  const lastLine = $derived(log.at(-1)?.id)
   $effect(() => {
-    if (log.at(-1)?.id && logBox) logBox.scrollTop = logBox.scrollHeight
+    if (lastLine && logBox && atEnd) logBox.scrollTop = logBox.scrollHeight
   })
 
   function pick(id) {
@@ -164,6 +167,7 @@
   const togglePanel = (name) =>
     attempt(async () => {
       panel = panel === name ? "" : name
+      atEnd = true
       if (panel === "log") log = await api("/log")
       if (panel === "schedule") schedule = await api("/schedule")
     })
@@ -213,7 +217,7 @@
   {#if status.missing.length}<p class="text-sm {muted}">Not set up yet: {status.missing.join(" and ")}. Add the keys to .env, then restart.</p>{/if}
 
   {#if panel === "log"}
-    <pre bind:this={logBox} class="max-h-56 shrink-0 overflow-auto rounded-xl border bg-card p-3 text-xs break-words whitespace-pre-wrap">{#each log as l (l.id)}<div class={LOG_COLOURS[l.level]}>{clock(l.time)}  {l.msg}</div>{:else}Nothing has run yet.{/each}</pre>
+    <pre bind:this={logBox} onscroll={() => (atEnd = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 20)} class="max-h-56 shrink-0 overflow-auto rounded-xl border bg-card p-3 text-xs break-words whitespace-pre-wrap">{#each log as l (l.id)}<div class={LOG_COLOURS[l.level]}>{clock(l.time)}  {l.msg}</div>{:else}Nothing has run yet.{/each}</pre>
   {:else if panel === "schedule" && schedule}
     <div class="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 text-sm">
       <label class="flex items-center gap-2 font-medium">
@@ -248,7 +252,7 @@
       <ul class="min-h-0 flex-1 divide-y overflow-auto rounded-xl border bg-card">
         {#each visible as j (j.id)}
           <li id="job-{j.id}">
-            <button class="w-full px-3 py-2 text-left hover:bg-accent/50 {j.id === openId ? 'bg-accent' : ''}" onclick={() => pick(j.id)}>
+            <button class="w-full px-3 py-2 text-left border-l-3 hover:bg-accent/50 {j.id === openId ? "border-primary bg-accent" : "border-transparent"}" onclick={() => pick(j.id)}>
               <span class="flex items-start justify-between gap-2"><span class="min-w-0 font-medium break-words">{j.title}</span>{@render badge(j)}</span>
               <span class="block text-sm {muted}">{[j.company, j.place, j.pay, day(j.posted)].filter(Boolean).join(" · ")}</span>
               {#if j.reason}<span class="block text-sm text-warning">{j.reason}</span>

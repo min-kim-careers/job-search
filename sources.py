@@ -119,6 +119,8 @@ def adzuna_ad(r, city, asked_remote):
     if not (town or remote or asked_remote or area.strip() == "Australia"):
         return None
     guess, low, high = str(r.get("salary_is_predicted")) == "1", r.get("salary_min"), r.get("salary_max")
+    if 500 < (high or low or 0) < 20000:  # a monthly or misread figure: misleading as yearly pay
+        low = high = None
     return dict(source="Adzuna", title=plain(r["title"]), company=r["company"].get("display_name") or "(not named)",
                 place=town or ("Remote" if remote else "Remote?" if asked_remote else "Australia"), remote=remote, posted=r["created"][:10],
                 pay=f"A${low or high:,.0f}-{high or low:,.0f}" + (" estimate" if guess else "") if low or high else "",

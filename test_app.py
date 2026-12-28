@@ -170,6 +170,10 @@ class Collecting(Base):
         daily.collect(FakeNet())
         self.assertIn(("Platform Engineer", "Buildkite"), self.by_title())
 
+    def test_misread_pay_is_hidden(self):
+        pay = lambda low, high: sources.adzuna_ad(adzuna("Dev", "Co", "x", salary_min=low, salary_max=high), "", False)["pay"]
+        self.assertEqual([pay(6500, 11500), pay(80000, 90000), pay(40, 45)], ["", "A$80,000-90,000", "A$40-45"])
+
     def test_countries(self):
         """The second country adds only ads the first one's search doesn't have."""
         def ad_for(name, lands):
@@ -185,6 +189,12 @@ class Collecting(Base):
         self.assertEqual(rules.reject_text(ad(top=46000), MINE), "")
         self.assertEqual(rules.reject_text(ad(text="You must be based in the United States."), MINE), "work rights elsewhere")
         self.assertEqual(rules.reject_text(ad(text="You must be based in the United States or New Zealand."), MINE), "")
+
+    def test_titles(self):
+        for title in ("Chief Technology Officer (CTO)", "AI Sales Specialist, Cloud", "Account Executive, Data", "Regional Sales Engineering, AI"):
+            self.assertTrue(rules.reject_title(ad(title), MINE), title)
+        for title in ("Salesforce Developer", "Junior Software Engineer", "Sales Operations Analyst"):
+            self.assertEqual(rules.reject_title(ad(title), MINE), "", title)
 
     def test_closed_ads(self):
         daily.collect(FakeNet())
@@ -246,7 +256,7 @@ class Judging(Base):
             ("partly partly", {}, site, ("Fair", 4.0, "apply")), ("met missing", {}, site, ("Fair", 4.0, "apply")), ("met missing", {"effort": "high"}, site, ("Fair", 4.0, "maybe")),
             ("missing missing", {}, site, ("Long shot", 4.0, "maybe")), ("met", {"years": 2}, site, ("Fair", 4.0, "apply")), ("met", {"years": 3}, site, ("Long shot", 4.0, "maybe")),
             ("met", {"rejection_serious": True}, site, ("Fair", 4.0, "apply")), ("met", {"deal_breaker": "Asks for money"}, site, ("Good", 4.0, "skip")),
-            ("met", {"fit": dict.fromkeys(judge.FIT, 3)}, site, ("Good", 3.0, "skip")), ("", {}, site, ("Fair", 4.0, "apply")),
+            ("met", {"fit": dict.fromkeys(judge.FIT, 3)}, site, ("Good", 3.0, "skip")), ("", {}, site, ("Fair", 4.0, "maybe")),
             ("met", {}, {"place": "Remote: anywhere", "source": "Himalayas"}, ("Long shot", 4.0, "maybe"))]:
             with self.subTest(marks=marks, changes=changes, job=job):
                 self.assertEqual(judge.verdict(answer(1, marks, **changes), job), expected)
@@ -315,6 +325,11 @@ class Claude(unittest.TestCase):
         env = call.kwargs["env"]
         self.assertFalse({"ANTHROPIC_API_KEY", "ADZUNA_APP_KEY"} & set(env))
         self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], "plan")
+
+    def test_tokens_are_counted(self):
+        before = dict(llm.used)
+        self.ask(json.dumps({"structured_output": {}, "modelUsage": {"m": {"inputTokens": 2, "cacheCreationInputTokens": 100, "outputTokens": 30}}}))
+        self.assertEqual([llm.used[k] - before[k] for k in ("requests", "read", "written")], [1, 102, 30])
 
     def test_errors(self):
         for reply, kind in [({"is_error": True, "result": "You've hit your limit"}, llm.Busy), ({"is_error": True, "api_error_status": 529}, llm.Busy),
