@@ -41,8 +41,8 @@ def add(ad, status="new", reason=""):
 
 
 def to_judge(limit, max_tries=3):
-    """Jobs not judged yet, best rule score first."""
-    return db.run("SELECT * FROM jobs WHERE status = 'new' AND answer IS NULL AND tries < ? ORDER BY points DESC, posted DESC LIMIT ?", (max_tries, limit))
+    """Jobs not judged yet, best rule score first. SEEK emails only have the title, so there's nothing to judge."""
+    return db.run("SELECT * FROM jobs WHERE status = 'new' AND source <> 'SEEK email' AND answer IS NULL AND tries < ? ORDER BY points DESC, posted DESC LIMIT ?", (max_tries, limit))
 
 
 def to_write():

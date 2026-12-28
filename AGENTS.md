@@ -4,7 +4,7 @@ Read this first, whichever AI you are. It says how the app works, what must not 
 
 ## What it does
 ```
-daily: company sites + Himalayas + Adzuna -> rules remove clear fails -> SQLite -> Claude judges the best 30 -> dashboard: Apply or Skip
+daily: company sites + Himalayas + Adzuna + SEEK alert emails (optional) -> rules remove clear fails -> SQLite -> Claude judges the best 30 -> dashboard: Apply or Skip
 ```
 The owner only opens the dashboard. Nothing is ever sent to an employer: they apply themselves.
 
@@ -41,7 +41,7 @@ After changing `.env`, run `up -d` again. Saving a `.py` file restarts the serve
 ## Don't break these
 1. **Rate limits come first.** Collect at most once per 20 hours (`MIN_HOURS`). One request at a time with a pause after each. On 401, 403 or a second 429, leave that source alone until the next run. At most 70 Adzuna requests a run. Never add parallel requests, extra retries or a way around `MIN_HOURS`.
 2. **An ad is fetched and judged once.** `store.key()` and `store.fingerprint()` decide what counts as the same ad.
-3. **Never scrape** SEEK, LinkedIn, Indeed or Jooble.
+3. **Never scrape** SEEK, LinkedIn, Indeed or Jooble. SEEK jobs come only from its own alert emails, read from the inbox (read-only, that sender only). They have no ad text, so Claude never judges them.
 4. **No paid AI use.** `llm.ask()` uses the owner's Claude plan and passes no API key on. Don't add a paid service or fallback unless asked.
 5. **Ads are untrusted text.** The AI gets them with no tools, inside `<ad>` tags. The dashboard shows them as plain text: never use `{@html}`.
 6. **The code sets the label, not the AI.** The AI only marks requirements. Rules for Good, Fair and Long shot are in `judge.verdict()`.

@@ -1,6 +1,8 @@
 """Offline tests with made-up ads: no job site and no AI is contacted.
     python test_app.py         run the tests
     python test_app.py demo    make data/demo.db, to look at the dashboard with made-up ads"""
+import email.message
+import imaplib
 import io
 import json
 import os
@@ -13,11 +15,11 @@ import unittest
 import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 DEMO = sys.argv[1:] == ["demo"]
 os.environ["DB_PATH"] = "data/demo.db" if DEMO else tempfile.mkdtemp() + "/test.db"
-os.environ |= {"ADZUNA_APP_ID": "test-id", "ADZUNA_APP_KEY": "test-key"}
+os.environ |= {"ADZUNA_APP_ID": "test-id", "ADZUNA_APP_KEY": "test-key", "GMAIL_ADDRESS": "", "GMAIL_APP_PASSWORD": ""}
 
 import daily
 import judge
@@ -233,6 +235,76 @@ class Collecting(Base):
         with patch.dict(os.environ, {"ADZUNA_APP_ID": ""}):
             daily.collect(net)
         self.assertFalse(any("adzuna" in u for u in net.urls))
+
+
+SEEK = """New Co and other companies have new roles for you.
+seek
+[https://seekcdn.com/logo.png]https://au.seek.com/?tracking=x
+
+Hi Sam,
+Based on your saved search for junior in All Sydney NSW, we've found 2 new jobs that could be right for you.
+
+Junior Data Analyst | New Co
+New Co
+
+Ryde, Sydney NSW
+$80,000 - $90,000 per year
+
+[https://au.seek.com/job/111?savedSearchID=a&tracking=b]
+
+logo
+[https://example.com/1/serpLogo]
+
+Graduate Software Engineer with a very long title that is wrapped over two
+lines
+Other Co
+
+Very strong applicant
+
+Posted on 14 Dec 2026
+Melbourne VIC
+We embrace new ideas
+
+[https://au.seek.com/job/222?savedSearchID=a]
+Farm Hand
+Far Co
+
+Dubbo NSW
+
+[https://au.seek.com/job/333?x=y]
+
+View all matching jobs
+[https://au.seek.com/jobs?keywords=junior]"""
+
+
+class SeekEmails(Base):
+    def test_jobs_are_read(self):
+        one, two = sources.seek_ads(SEEK.replace("\n", "\r\n"), "2026-12-26")
+        self.assertEqual([one[k] for k in ("title", "company", "place", "posted", "pay", "url")],
+                         ["Junior Data Analyst | New Co", "New Co", "Sydney", "2026-12-26", "A$80,000-90,000 a year", "https://au.seek.com/job/111"])
+        self.assertEqual([two[k] for k in ("title", "company", "place", "posted", "text")],
+                         ["Graduate Software Engineer with a very long title that is wrapped over two lines", "Other Co", "Melbourne", "2026-12-14", "We embrace new ideas"])
+        self.assertEqual(sources.seek_ads("Your code is 123", "2026-12-26"), [])
+
+    def test_inbox_is_only_read(self):
+        message = email.message.EmailMessage()
+        message["Subject"], message["Date"] = "2 new jobs", "Sat, 26 Dec 2026 22:29:10 +0000"
+        message.set_content(SEEK)
+        box = MagicMock()
+        box.__enter__.return_value = box
+        box.search.return_value, box.fetch.return_value = ("OK", [b"7"]), ("OK", [(b"", message.as_bytes())])
+        with patch.dict(os.environ, GMAIL_ADDRESS="a@example.com", GMAIL_APP_PASSWORD="ab cd"), patch("imaplib.IMAP4_SSL", return_value=box):
+            daily.collect(FakeNet())
+            self.assertIsNotNone(db.event("ok SEEK emails"))
+            box.login.side_effect = imaplib.IMAP4.error("no")
+            with self.assertRaises(sources.SlowDown):
+                sources.seek_emails(None, 1, [], lambda *a: None)
+        box.login.assert_called_with("a@example.com", "abcd")
+        box.select.assert_called_with("INBOX", readonly=True)
+        box.fetch.assert_called_once_with(b"7", "(BODY.PEEK[])")
+        job = self.by_title()["Junior Data Analyst | New Co", "New Co"]
+        self.assertEqual((job["source"], job["status"], job["pay"]), ("SEEK email", "new", "A$80,000-90,000 a year"))
+        self.assertNotIn("SEEK email", {j["source"] for j in store.to_judge(100)})
 
 
 class Requests(Base):

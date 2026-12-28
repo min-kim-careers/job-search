@@ -3,7 +3,7 @@
 Collects job ads every day, removes the unsuitable ones with plain rules, has an LLM compare the rest with my skills, and shows the results on a dashboard. I decide what to apply for: it never contacts an employer.
 
 ```
-schedule → 41 company job boards + Himalayas + Adzuna → rules → SQLite
+schedule → 41 company job boards + Himalayas + Adzuna + SEEK alert emails → rules → SQLite
              → LLM marks each requirement: met, partly met or missing
              → code sets the label → dashboard: apply or skip
 ```

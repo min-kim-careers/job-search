@@ -213,7 +213,7 @@
   {#if j.verdict}
     <span class="rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap {VERDICTS[j.verdict][1]}">{j.label} · {j.fit}</span>
   {:else if tab === "new"}
-    <span class="rounded-md bg-muted px-1.5 py-0.5 text-xs whitespace-nowrap {muted}">Not judged yet</span>
+    <span class="rounded-md bg-muted px-1.5 py-0.5 text-xs whitespace-nowrap {muted}">{j.source === "SEEK email" ? "Title only" : "Not judged yet"}</span>
   {/if}
 {/snippet}
 
@@ -347,7 +347,7 @@
         {/if}
 
         <h3 class="mt-4 mb-1 font-semibold">The ad</h3>
-        <p class="text-sm break-words whitespace-pre-wrap">{job.text}</p>
+        <p class="text-sm break-words whitespace-pre-wrap">{job.source === "SEEK email" ? `SEEK's emails only give the title, so open the ad to read it.\n${job.text}` : job.text}</p>
         <p class="mt-4 text-xs {muted}">Rule score {job.points}: {job.why.join(", ")}</p>
         {#if job.source === "Adzuna"}
           <a class="mt-1 inline-flex h-[23px] min-w-[116px] items-center text-sm text-primary underline" href="https://www.adzuna.com.au" target="_blank" rel="noreferrer">Jobs by Adzuna</a>
