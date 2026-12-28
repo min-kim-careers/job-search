@@ -1,0 +1,10 @@
+# Private: keys, profile, settings and data
+.env
+*.local.*
+data/
+
+# Dependencies / build output
+__pycache__/
+node_modules/
+.pnpm-store/
+web/dist/

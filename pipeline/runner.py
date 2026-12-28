@@ -1,0 +1,107 @@
+"""Runs one background job at a time, keeps its log, and starts the daily run. Knows nothing about what the job does."""
+import threading
+import time
+from datetime import datetime, time as clock, timedelta
+from zoneinfo import ZoneInfo
+
+from pipeline import db
+
+job = {"running": False, "stop": False, "id": 0, "started": 0}
+errors = []  # error lines of the current job
+lock = threading.Lock()  # so a click and the daily run can't both start a job
+
+
+class Stopped(Exception):
+    """The user pressed Stop."""
+
+
+def log(msg, level="info"):
+    """level: job (heading), info, ok, warn or error."""
+    if level == "error":
+        errors.append(msg)
+    db.add_log(job["id"], level, msg)
+
+
+def wait(seconds):
+    """Sleep, but raise Stopped as soon as Stop is pressed."""
+    end = time.time() + seconds
+    while True:
+        if job["stop"]:
+            raise Stopped
+        left = end - time.time()
+        if left <= 0:
+            return
+        time.sleep(min(left, 1))
+
+
+def start(title, work):
+    """Run work() in the background. Returns False if a job is already running."""
+    with lock:
+        if job["running"]:
+            return False
+        job.update(running=True, stop=False, id=db.next_job(), started=time.time())
+        errors.clear()
+    log(title, "job")
+    threading.Thread(target=_run, args=(work,), daemon=True).start()
+    return True
+
+
+def _run(work):
+    try:
+        work()
+    except Stopped:
+        log("Stopped. What was done so far is kept.", "warn")
+    except Exception as e:
+        log(f"The run stopped: {type(e).__name__}: {e}", "error")
+    finally:
+        seconds = round(time.time() - job["started"])
+        log(f"Finished in {seconds // 60} min {seconds % 60} s" + (f", {len(errors)} problem(s)" if errors else ""), "warn" if errors else "ok")
+        if errors:
+            db.set_event("run_failed", errors[0][:250])
+        elif not job["stop"]:
+            db.set_event("run_ok")
+            db.clear_event("run_failed")
+        job["running"] = False
+
+
+def due_times(s):
+    """Every scheduled time from 8 days ago to 8 days ahead, in order."""
+    tz = ZoneInfo(s["timezone"])
+    today = datetime.now(tz).date()
+    days = [today + timedelta(days=n) for n in range(-8, 9)]
+    return [datetime.combine(d, clock.fromisoformat(s["time"]), tz) for d in days if str(d.weekday()) in s["days"]]
+
+
+def next_run():
+    s = db.schedule()
+    later = [d for d in due_times(s) if d.timestamp() > time.time()]
+    return f"{later[0]:%a %d %b, %H:%M}" if s["enabled"] and later else ""
+
+
+def problem():
+    """What the user should know about, or ""."""
+    for name, label in (("run_failed", "Last run had a problem"), ("backup_failed", "Backup failed")):
+        if e := db.event(name):
+            return f"{label}: {e['note']}"
+    return ""
+
+
+def run_schedule(daily):
+    """Loop for a background thread: calls daily() at each due time (once, late, if the app was off), and backs up daily."""
+    while True:
+        try:
+            s = db.schedule()
+            due = [d for d in due_times(s) if d.timestamp() <= time.time()]
+            if s["enabled"] and due and due[-1].timestamp() > s["last_run"] and not job["running"]:
+                db.update_schedule(last_run=time.time())  # first, so a crash can't make it run again and again
+                daily()
+            if not job["running"] and db.hours_since("backup") >= 24:
+                db.set_event("backup")  # first, so a failing backup is tried once a day
+                try:
+                    db.backup()
+                    db.clear_event("backup_failed")
+                except Exception as e:
+                    db.set_event("backup_failed", str(e)[:200])
+        except Exception as e:
+            log(f"Scheduled run skipped: {e}", "warn")
+        time.sleep(30)
