@@ -3,7 +3,7 @@ import json
 import time
 
 from pipeline import db
-from rules import norm
+from rules import facts, norm
 
 COLUMNS = ("key", "fp", "source", "title", "company", "place", "kind", "posted", "pay", "url", "text", "points", "why", "warnings", "status", "reason")
 VERDICTS = ("apply", "maybe", "skip")
@@ -74,8 +74,14 @@ def listing(status):
                CASE label WHEN 'Good' THEN 0 WHEN 'Fair' THEN 1 ELSE 2 END, fit DESC, points DESC, posted DESC"""
     if status != "new":
         order = "COALESCE(decided_at, found_at) DESC"
-    return [_parsed(r) for r in db.run(f"""SELECT id, source, title, company, place, kind, posted, pay, points, warnings, reason, label, fit, verdict,
-                                           found_at, decided_at FROM jobs WHERE status = ? ORDER BY {order} LIMIT 500""", (status,))]
+    return [_row(_parsed(r)) for r in db.run(f"""SELECT id, source, title, company, place, kind, posted, pay, points, warnings, reason, label, fit, verdict,
+                                                 found_at, decided_at, text, answer FROM jobs WHERE status = ? ORDER BY {order} LIMIT 500""", (status,))]
+
+
+def _row(job):
+    """Swap the long fields for the short facts the list shows."""
+    text, answer = job.pop("text") or "", job.pop("answer") or {}
+    return job | {"facts": facts(job["title"], text, answer.get("years"))}
 
 
 def get(job_id):

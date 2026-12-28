@@ -190,6 +190,20 @@ class Collecting(Base):
         self.assertEqual(rules.reject_text(ad(text="You must be based in the United States."), MINE), "work rights elsewhere")
         self.assertEqual(rules.reject_text(ad(text="You must be based in the United States or New Zealand."), MINE), "")
 
+    def test_stated_pay(self):
+        for text, pay in {"Sydney NSW $80,000 - $100,000 a year Permanent": "A$80,000-100,000 a year", "Salary Range $80,000 to $130000 per annum": "A$80,000-130,000 a year",
+                          "$1000-1100 per day exclusive of Super": "A$1,000-1,100 a day", "$1,416.58 - $1,460.73 per week": "A$1,417-1,461 a week",
+                          "$62,104 - $70,930 p.a. super": "A$62,104-70,930 a year", "pays $38.50 per hour": "A$38.50 an hour", "$80-90k per year": "A$80,000-90,000 a year",
+                          "a US$83 billion revenue company": "", "$170 million a year": "", "$9K for living expenses": "", "$500 a year gym allowance": "", "": ""}.items():
+            self.assertEqual(rules.stated_pay(text), pay, text)
+
+    def test_facts(self):
+        self.assertEqual(rules.facts("Developer", "Permanent, full-time and hybrid. 2+ years of experience."), ["Permanent", "Full time", "Hybrid", "2+ years asked"])
+        self.assertEqual(rules.facts("Contracts Administrator", "Manage contracts and permanently improve them."), [])
+        self.assertEqual(rules.facts("Tester", "A 6 month contract", 1), ["Contract", "1+ year asked"])
+        self.assertEqual(rules.facts("Tester", "We have 12 years of business experience."), [])
+        self.assertEqual(rules.facts("Tester", "Also hiring a lead with 6 years experience.", 0), [])
+
     def test_titles(self):
         for title in ("Chief Technology Officer (CTO)", "AI Sales Specialist, Cloud", "Account Executive, Data", "Regional Sales Engineering, AI"):
             self.assertTrue(rules.reject_title(ad(title), MINE), title)

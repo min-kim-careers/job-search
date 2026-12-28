@@ -8,6 +8,7 @@
   const MARKS = { met: ["✓", "text-success"], partly: ["~", "text-warning"], missing: ["✗", "text-destructive"] }
   const VERDICTS = { apply: ["Apply", "bg-success/15 text-success"], maybe: ["If you have time", "bg-warning/15 text-warning"], skip: ["Poor match", "bg-muted text-muted-foreground"] }
   const LOG_COLOURS = { job: "mt-2 font-semibold", ok: "text-success", warn: "text-warning", error: "text-destructive" }
+  const TYPES = ["Permanent", "Contract", "Casual", "Full time", "Part time"]
   const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   const muted = "text-muted-foreground"
   const select = "h-8 rounded-lg border border-input bg-card px-2 text-sm"
@@ -16,7 +17,7 @@
   let jobs = $state([])
   let openId = $state(null) // job picked in the list
   let job = $state(null) // that job in full
-  let place = $state("all"), kind = $state("all"), q = $state("")
+  let place = $state("all"), kind = $state("all"), type = $state("all"), q = $state("")
   let sort = $state(localStorage.getItem("sort") ?? "best")
   let status = $state({ counts: {}, missing: [] })
   let panel = $state("") // "log" or "schedule"
@@ -29,13 +30,13 @@
 
   // the low end of the pay as rough Australian dollars a year, only for sorting; 0 when unknown
   const RATES = { A$: 1, USD: 1.5, EUR: 1.7, GBP: 2 }
-  const PERIODS = { hourly: 1976, daily: 230, weekly: 52, monthly: 12, annual: 1 }
+  const PERIODS = { hourly: 1976, hour: 1976, daily: 230, day: 230, weekly: 52, week: 52, monthly: 12, annual: 1, year: 1 }
   function yearly(pay) {
-    const [, currency, low, period] = (pay ?? "").match(/^(A\$|[A-Z]{3} )([\d,.]+)-[\d,.]+ ?(\w*)/) ?? []
+    const [, currency, low, period] = (pay ?? "").match(/^(A\$|[A-Z]{3} )([\d,.]+)(?:-[\d,.]+)? ?(?:an? )?(\w*)/) ?? []
     if (!low) return 0
     const amount = +low.replaceAll(",", "")
     const guess = amount < 250 ? "hourly" : amount < 3000 ? "daily" : "annual" // Adzuna doesn't name the period
-    return amount * (PERIODS[period || guess] ?? 0) * (RATES[currency.trim()] ?? 0)
+    return amount * (PERIODS[period] ?? PERIODS[guess]) * (RATES[currency.trim()] ?? 0)
   }
   // "best" keeps the server's order
   const SORTS = {
@@ -48,7 +49,8 @@
     jobs
       .filter(
         (j) =>
-          (place === "all" || (place === "Remote" ? j.place.startsWith("Remote") : j.place === place)) &&
+          (place === "all" || (place === "Remote" ? j.place.startsWith("Remote") : place === "Hybrid" ? j.facts.includes("Hybrid") : j.place === place)) &&
+          (type === "all" || (type === "none" ? !TYPES.some((t) => j.facts.includes(t)) : j.facts.includes(type))) &&
           (kind === "all" || (kind === "tech") === (j.kind === "tech")) &&
           `${j.title} ${j.company}`.toLowerCase().includes(q.toLowerCase()),
       )
@@ -196,6 +198,11 @@
       schedule = await api("/schedule", "PATCH", fields)
       status = await api("/status")
     })
+  // "A$80,000-80,000" reads better as "A$80,000 a year"
+  function showPay(pay) {
+    const short = (pay ?? "").replace(/([\d,.]+)-\1(?![\d,.])/, "$1")
+    return /^A\$\d{2,3},\d{3}(-[\d,]+)?$/.test(short) ? short + " a year" : short
+  }
   const day = (text) => (text ? new Date(text + "T00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short" }) : "")
   const clock = (t) => new Date(t * 1000).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })
 </script>
@@ -259,18 +266,23 @@
 
   <div class="grid min-h-0 flex-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
     <section class="flex min-h-0 flex-col gap-2 {openId ? 'hidden md:flex' : ''}" aria-label="Job list">
-      <div class="flex flex-wrap gap-2">
-        <Input type="search" class="basis-full" placeholder="Search" aria-label="Search" bind:value={q} />
-        <select class="{select} min-w-0 flex-1" aria-label="Sort by" bind:value={sort} onchange={() => localStorage.setItem("sort", sort)}>
+      <div class="grid grid-cols-2 gap-2 xl:grid-cols-4">
+        <Input type="search" class="col-span-full" placeholder="Search" aria-label="Search" bind:value={q} />
+        <select class="{select} min-w-0" aria-label="Sort by" bind:value={sort} onchange={() => localStorage.setItem("sort", sort)}>
           <option value="best">{tab === "new" ? "Best match" : "Latest change"}</option>
           <option value="newest">Newest ad</option><option value="pay">Highest pay</option><option value="company">Company A-Z</option>
         </select>
-        <select class="{select} min-w-0 flex-1" aria-label="Place" bind:value={place}>
+        <select class="{select} min-w-0" aria-label="Place" bind:value={place}>
           <option value="all">All places</option>
-          {#each ["Sydney", "Melbourne", "Remote", "Australia"] as p}<option>{p}</option>{/each}
+          {#each ["Sydney", "Melbourne", "Remote", "Hybrid", "Australia"] as p}<option>{p}</option>{/each}
         </select>
-        <select class="{select} min-w-0 flex-1" aria-label="Type of job" bind:value={kind}>
-          <option value="all">All types</option><option value="tech">Tech</option><option value="other">Other</option>
+        <select class="{select} min-w-0" aria-label="Job type" bind:value={type}>
+          <option value="all">All job types</option>
+          {#each TYPES as t}<option>{t}</option>{/each}
+          <option value="none">Not stated</option>
+        </select>
+        <select class="{select} min-w-0" aria-label="Field" bind:value={kind}>
+          <option value="all">All fields</option><option value="tech">Tech</option><option value="other">Other</option>
         </select>
       </div>
       <ul class="min-h-0 flex-1 divide-y overflow-auto rounded-xl border bg-card">
@@ -278,7 +290,8 @@
           <li id="job-{j.id}">
             <button class="w-full px-3 py-2 text-left border-l-3 hover:bg-accent/50 {j.id === openId ? "border-primary bg-accent" : "border-transparent"}" onclick={() => pick(j.id)}>
               <span class="flex items-start justify-between gap-2"><span class="min-w-0 font-medium break-words">{j.title}</span>{@render badge(j)}</span>
-              <span class="block text-sm {muted}">{[j.company, j.place, j.pay, day(j.posted)].filter(Boolean).join(" · ")}</span>
+              <span class="block text-sm {muted}">{[j.company, j.place, day(j.posted), j.source].filter(Boolean).join(" · ")}</span>
+              <span class="block text-sm"><span class={j.pay ? "font-medium" : muted}>{showPay(j.pay) || "Pay not stated"}</span><span class={muted}>{j.facts.map((f) => " · " + f).join("")}</span></span>
               {#if j.reason}<span class="block text-sm text-warning">{j.reason}</span>
               {:else if j.warnings.length}<span class="block text-sm text-warning">{j.warnings.join(", ")}</span>{/if}
             </button>
@@ -295,7 +308,7 @@
         {@const a = job.answer}
         <Button variant="ghost" size="sm" class="mb-2 md:hidden" onclick={() => (openId = null)}>← Back to the list</Button>
         <h2 class="text-lg font-bold break-words">{job.title}</h2>
-        <p class={muted}>{[job.company, job.place, job.pay, `posted ${day(job.posted)}`].filter(Boolean).join(" · ")}</p>
+        <p class={muted}>{[job.company, job.place, showPay(job.pay), `posted ${day(job.posted)}`].filter(Boolean).join(" · ")}</p>
 
         <div class="my-3 flex flex-wrap items-center gap-2">
           {#if tab === "new"}

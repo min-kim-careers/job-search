@@ -80,6 +80,8 @@ def sort_out(net, found):
         ad |= {"fp": fp, "kind": rules.kind(ad)}
         ad["points"], ad["why"] = rules.score(ad, mine)
         ad["warnings"] = rules.warnings(ad, mine)
+        if ad["source"] != "Himalayas":  # there, $ may be US dollars
+            ad["pay"] = rules.stated_pay(ad["text"]) or ad["pay"]
         store.add(ad, "removed" if reason else "new", reason)
         new, removed = new + (not reason), removed + bool(reason)
     log(f"{len(ads)} ads found: {new} new to review, {removed} removed by the rules, {len(ads) - new - removed} repeats", "ok")

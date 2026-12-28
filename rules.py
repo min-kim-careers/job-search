@@ -30,6 +30,40 @@ WARNINGS = {
     "commission": r"commission[- ](only|based|structure)|(uncapped|plus) commission|\bOTE\b",
 }
 
+MONEY = r"\$\s?(\d[\d,]*(?:\.\d+)?)\s?(k\b)?"
+PAY = re.compile(MONEY + r"(?:\s*(?:-|–|—|to)\s*\$?\s?(\d[\d,]*(?:\.\d+)?)\s?(k\b)?)?[^$.\n]{0,12}?(?:\b(?:per|an?|each)\s+(annum|year|week|day|hour)\b|\b(p\.?a\b|p\.?h\b|p\.?d\b))", I)
+LIKELY_PAY = {"year": (30000, 500000), "week": (500, 6000), "day": (150, 2500), "hour": (20, 250)}  # anything else isn't a wage
+FACTS = {
+    "Permanent": r"\bpermanent\b",
+    "Contract": r"\bcontract (role|position|basis|opportunity)|\bmonths?'? (initial )?contract|fixed[- ]term|daily rate|- contract\b",
+    "Casual": r"\bcasual (role|position|basis|employment)|\bcasual\b(?=.{0,20}\$)",
+    "Full time": r"\bfull[- ]time\b",
+    "Part time": r"\bpart[- ]time\b",
+    "Hybrid": r"\bhybrid\b|work(ing)? from home|\bwfh\b",
+    "On-site": r"\bon[- ]?site\b|\bin[- ]office\b",
+}
+
+
+def stated_pay(text):
+    """Pay written in an Australian ad, like "A$80,000-100,000 a year", or "". Only amounts that name their period count."""
+    for low, k1, high, k2, period, short in PAY.findall(text):
+        period = {"annum": "year"}.get(period.lower(), period.lower()) or {"a": "year", "h": "hour", "d": "day"}[short[-1].lower()]
+        ends = [float(n.replace(",", "")) * (1000 if k else 1) for n, k in ((low, k1 or k2), (high or low, k2))]
+        least, most = LIKELY_PAY[period]
+        if least <= ends[0] <= ends[1] <= most:
+            shown = list(dict.fromkeys(f"{n:,.0f}" if n >= 100 or n == int(n) else f"{n:,.2f}" for n in ends))
+            return f"A${'-'.join(shown)} {'an' if period == 'hour' else 'a'} {period}"
+    return ""
+
+
+def facts(title, text, years=None):
+    """Short facts for the list: job type, where the work is done, years asked for (years: the AI's reading, if judged)."""
+    text = title + "\n" + text
+    found = [name for name, pattern in FACTS.items() if re.search(pattern, text, I)]
+    if years is None:  # over 10 is usually the company's own history
+        years = min([int(n) for n in YEARS.findall(text) if 0 < int(n) <= 10], default=0)
+    return found + ([f"{years}+ year{'s' * (years > 1)} asked"] if years else [])
+
 
 def norm(text):
     """Lower case words only, without Pty Ltd and the like, to compare names."""
