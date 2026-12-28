@@ -27,6 +27,7 @@ import sources
 import store
 from pipeline import db, llm, runner
 
+judge.PROFILE = Path(__file__).with_name("profile.example.md")  # so a fresh clone works, and your own profile is never used here
 NOW = time.time()
 TODAY = datetime.now(timezone.utc).isoformat()
 MINE = {"can_work_in": {"AU": "Australia", "NZ": "New Zealand"}, "never_mention": ["Secretville"],
@@ -435,11 +436,53 @@ class Running(Base):
                     self.assertNotIn(line.split()[1].split(".")[0], own, file.name)
 
 
+# title, company, place, days ago, the ad, then the answer: needs with their marks, summary, fit scores and other changes
+DEMO_ADS = [
+    ("Junior Python Developer", "Harbour Health", "Sydney", 1, "Permanent full-time role, $80,000 - $90,000 per year plus super. You will build and test features in our Python and React booking app. Hybrid, two days a week in the office.",
+     "Python:met React:met Testing:partly", "Build and test features in a booking app, in Python and React.", (5, 4, 4, 5, 4), {}),
+    ("Graduate Software Engineer", "Pocket Ledger", "Melbourne", 2, "Join our graduate program. Permanent, full-time, $78,000 - $84,000 per annum. You will work on TypeScript services and SQL reports for small businesses.",
+     "TypeScript:met SQL:partly Finance_knowledge:partly", "Rotate through two teams that build invoicing software for small businesses.", (5, 4, 4, 4, 4), {}),
+    ("Full Stack Developer", "Fernway Travel", "Sydney", 3, "12 month contract, $450 - $520 per day. React, Node and AWS. At least 2 years of experience building web apps.",
+     "React:met Node:partly AWS:missing", "Rebuild a trip planner in React and Node, and look after it on AWS.", (4, 3, 4, 4, 5), {"years": 2, "check_first": "Is the contract likely to be extended?"}),
+    ("Support Engineer", "Tidewater Energy", "Melbourne", 2, "Permanent. $75,000 - $82,000 per year. Help customers with our API, read logs and write small Python scripts on Linux.",
+     "Python:met Linux:met Customer_support:partly", "Answer customers' API questions, read logs and write small scripts.", (4, 4, 4, 4, 4), {}),
+    ("Data Analyst", "Saltbush Analytics", "Sydney", 5, "Full-time, hybrid. Power BI dashboards and SQL for retail clients.",
+     "SQL:partly Power_BI:missing", "Make Power BI dashboards for shops and explain them to clients.", (3, 4, 4, 4, 3), {}),
+    ("Web Developer", "Copper Lane Studio", "Melbourne", 4, "Part-time, $45 per hour. Build small websites for local shops, mostly WordPress.",
+     "WordPress:missing CSS:met", "Build and update small WordPress sites for local shops.", (2, 4, 4, 4, 2), {}),
+    ("Senior Platform Engineer", "Tidewater Energy", "Sydney", 1, "Lead our platform team.", "", "", (), {}),
+    ("Software Developer", "Old Mill Foods", "Sydney", 3, "Minimum 6 years experience in Java.", "", "", (), {}),
+    ("Junior Field Technician", "Northbank Telecom", "Melbourne", 2, "Install equipment at customer sites.", "", "", (), {}),
+    ("Junior Systems Administrator", "Night Desk IT", "Sydney", 2, "Night shifts on a rotating roster.", "", "", (), {}),
+]
+DEMO_SITE = [{"id": 1, "title": "Junior Backend Engineer", "absolute_url": "https://example.com/1", "location": {"name": "Remote - Australia"}, "first_published": TODAY}]
+
+
+def demo_ask(prompt, text, schema):
+    found = [(int(i), title) for i, title in re.findall(r"<ad id=(\d+)>\nTitle: (.*)", text)]
+    if schema is judge.MESSAGE_SCHEMA:
+        return {"messages": [{"id": i, "message": f"Hi, I'm applying for the {title} role. In my last job I built features in Python and React for a booking system used every day. I haven't worked in this industry before."}
+                             for i, title in found]}, "demo"
+    known = {a[0]: a[5:] for a in DEMO_ADS} | {"Junior Backend Engineer": ("Python:met Docker:met Linux:met", "Build and run Python services in Docker with a remote team.", (5, 4, 5, 5, 4), {})}
+    out = []
+    for i, title in found:
+        needs, summary, fit, more = known.get(title, ("React:met", "Build features in a web app.", (4, 4, 3, 3, 3), {}))
+        why = {"met": "used in paid work", "partly": "used in own projects", "missing": "not in the profile"}
+        out.append(answer(i, day_to_day=summary, fit=dict(zip(judge.FIT, fit)), **more) | {"must_haves": [
+            {"need": n.replace("_", " "), "mark": m, "why": why[m]} for n, m in (x.split(":") for x in needs.split())]})
+    return {"ads": out}, "demo"
+
+
 def demo():
     db.PATH.unlink(missing_ok=True)
     store.init()
-    with patch.object(rules, "settings", lambda: json.loads(json.dumps(MINE))), patch.object(llm, "ask", fake_ask), patch.object(llm, "ready", lambda: True):
-        daily.collect(FakeNet())
+    day = lambda n: datetime.fromtimestamp(NOW - n * 86400, timezone.utc).isoformat()
+    ads = [adzuna(title, company, text, place, created=day(ago)) for title, company, place, ago, text, *_ in DEMO_ADS]
+    with (patch.object(rules, "settings", lambda: json.loads(json.dumps(MINE))), patch.object(llm, "ask", demo_ask), patch.object(llm, "ready", lambda: True),
+          patch.object(sys.modules[__name__], "ADZUNA", ads), patch.object(sources, "BOARDS", {"greenhouse": "buildkite:Bluegum Software"})):
+        runner.job["id"] = db.next_job()
+        runner.log("Run", "job")
+        daily.collect(FakeNet(greenhouse=DEMO_SITE))
         daily.judge_waiting()
     print("Made data/demo.db:", store.counts())
 
