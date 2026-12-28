@@ -34,6 +34,7 @@ services:
     ports:
       # only this computer can open the app; BIND=0.0.0.0 in .env opens it to your network (there is no login)
       - "${BIND:-127.0.0.1}:5174:5173"
+      - "${TAILSCALE_IP:-127.0.0.2}:5174:5173"   # optional: this computer's Tailscale address, from .env
     restart: unless-stopped
 
 volumes:
