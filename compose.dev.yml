@@ -16,8 +16,6 @@ services:
       DB_PATH: ${DB_PATH:-data/jobs.db}
       ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}          # these come from .env (not committed)
       ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
-      GMAIL_ADDRESS: ${GMAIL_ADDRESS:-}          # optional: reads SEEK's job alert emails
-      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}   # from: claude setup-token. Uses your Claude plan, not the paid API
       CLAUDE_MODEL: ${CLAUDE_MODEL:-haiku}
     restart: unless-stopped

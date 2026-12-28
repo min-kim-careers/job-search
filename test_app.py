@@ -1,8 +1,6 @@
 """Offline tests with made-up ads: no job site and no AI is contacted.
     python test_app.py         run the tests
     python test_app.py demo    make data/demo.db, to look at the dashboard with made-up ads"""
-import email.message
-import imaplib
 import io
 import json
 import os
@@ -15,12 +13,13 @@ import unittest
 import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 DEMO = sys.argv[1:] == ["demo"]
 os.environ["DB_PATH"] = "data/demo.db" if DEMO else tempfile.mkdtemp() + "/test.db"
-os.environ |= {"ADZUNA_APP_ID": "test-id", "ADZUNA_APP_KEY": "test-key", "GMAIL_ADDRESS": "", "GMAIL_APP_PASSWORD": ""}
+os.environ |= {"ADZUNA_APP_ID": "test-id", "ADZUNA_APP_KEY": "test-key"}
 
+import alerts
 import daily
 import judge
 import rules
@@ -237,74 +236,42 @@ class Collecting(Base):
         self.assertFalse(any("adzuna" in u for u in net.urls))
 
 
-SEEK = """New Co and other companies have new roles for you.
-seek
-[https://seekcdn.com/logo.png]https://au.seek.com/?tracking=x
+class Alerts(Base):
+    BODY = "Junior Data\nAnalyst\nNew Co\nRyde, Sydney NSW\n[https://au.seek.com/job/111?x=y]\nDev\n[https://www.linkedin.com/comm/jobs/view/222/?t=1]\nTester\n[https://au.indeed.com/rc/clk?jk=3]"
 
-Hi Sam,
-Based on your saved search for junior in All Sydney NSW, we've found 2 new jobs that could be right for you.
+    def output(self, jobs, body=BODY, sender="jobmail@s.seek.com.au", **result):
+        say = lambda found: json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": json.dumps(found)}]}})
+        return "\n".join([say({"threads": [{"messages": [{"id": "m1", "sender": sender}]}]}), say({"id": "m1", "sender": sender, "plaintextBody": body}), json.dumps({"type": "result", "structured_output": {"jobs": jobs}} | result)])
 
-Junior Data Analyst | New Co
-New Co
+    def job(self, title, link, place="Ryde, Sydney NSW", pay=""):
+        return {"title": title, "company": "New Co", "place": place, "pay": pay, "link": link, "posted": "2026-12-26"}
 
-Ryde, Sydney NSW
-$80,000 - $90,000 per year
+    def test_only_what_the_emails_say_is_kept(self):
+        jobs = [self.job("Junior Data Analyst", "https://au.seek.com/job/111?x=y"), self.job("Dev", "https://www.linkedin.com/comm/jobs/view/222/?t=1"),
+                self.job("Tester", "https://au.indeed.com/rc/clk?jk=3"), self.job("Made Up", "https://au.seek.com/job/111"), self.job("Dev", "https://au.seek.com/job/999"),
+                self.job("Dev", "https://evil.example/job/111"), self.job("Dev", "https://evil.example/?https://au.seek.com/job/111")]
+        found = alerts.understand(self.output(jobs))
+        self.assertEqual([(a["source"], a["url"]) for a in found["ads"]], [("SEEK email", "https://au.seek.com/job/111"), ("LinkedIn email", "https://www.linkedin.com/jobs/view/222"),
+                                                                         ("Indeed email", "https://au.indeed.com/rc/clk?jk=3")])
+        self.assertEqual(found["dropped"], 4)
+        self.assertEqual(alerts.understand(self.output(jobs, sender="x@evil.example"))["ads"], [])
 
-[https://au.seek.com/job/111?savedSearchID=a&tracking=b]
+    def test_saved_with_the_rules_and_not_judged(self):
+        jobs = [self.job("Junior Data Analyst", "https://au.seek.com/job/111", pay="$80,000 - $90,000 per year"), self.job("Dev", "https://au.seek.com/job/111", place="Dubbo NSW")]
+        alerts.save(alerts.understand(self.output(jobs)))
+        found = self.by_title()
+        self.assertEqual({k[0]: (j["status"], j["place"], j["pay"]) for k, j in found.items()}, {"Junior Data Analyst": ("new", "Sydney", "A$80,000-90,000 a year")})
+        self.assertEqual(store.to_judge(100), [])
+        self.assertIsNotNone(db.event("ok Alerts"))
 
-logo
-[https://example.com/1/serpLogo]
-
-Graduate Software Engineer with a very long title that is wrapped over two
-lines
-Other Co
-
-Very strong applicant
-
-Posted on 14 Dec 2026
-Melbourne VIC
-We embrace new ideas
-
-[https://au.seek.com/job/222?savedSearchID=a]
-Farm Hand
-Far Co
-
-Dubbo NSW
-
-[https://au.seek.com/job/333?x=y]
-
-View all matching jobs
-[https://au.seek.com/jobs?keywords=junior]"""
-
-
-class SeekEmails(Base):
-    def test_jobs_are_read(self):
-        one, two = sources.seek_ads(SEEK.replace("\n", "\r\n"), "2026-12-26")
-        self.assertEqual([one[k] for k in ("title", "company", "place", "posted", "pay", "url")],
-                         ["Junior Data Analyst | New Co", "New Co", "Sydney", "2026-12-26", "A$80,000-90,000 a year", "https://au.seek.com/job/111"])
-        self.assertEqual([two[k] for k in ("title", "company", "place", "posted", "text")],
-                         ["Graduate Software Engineer with a very long title that is wrapped over two lines", "Other Co", "Melbourne", "2026-12-14", "We embrace new ideas"])
-        self.assertEqual(sources.seek_ads("Your code is 123", "2026-12-26"), [])
-
-    def test_inbox_is_only_read(self):
-        message = email.message.EmailMessage()
-        message["Subject"], message["Date"] = "2 new jobs", "Sat, 26 Dec 2026 22:29:10 +0000"
-        message.set_content(SEEK)
-        box = MagicMock()
-        box.__enter__.return_value = box
-        box.search.return_value, box.fetch.return_value = ("OK", [b"7"]), ("OK", [(b"", message.as_bytes())])
-        with patch.dict(os.environ, GMAIL_ADDRESS="a@example.com", GMAIL_APP_PASSWORD="ab cd"), patch("imaplib.IMAP4_SSL", return_value=box):
-            daily.collect(FakeNet())
-            self.assertIsNotNone(db.event("ok SEEK emails"))
-            box.login.side_effect = imaplib.IMAP4.error("no")
-            with self.assertRaises(sources.SlowDown):
-                sources.seek_emails(None, 1, [], lambda *a: None)
-        box.login.assert_called_with("a@example.com", "abcd")
-        box.select.assert_called_with("INBOX", readonly=True)
-        box.fetch.assert_called_once_with(b"7", "(BODY.PEEK[])")
-        job = self.by_title()["Junior Data Analyst | New Co", "New Co"]
-        self.assertEqual((job["source"], job["status"], job["pay"]), ("SEEK email", "new", "A$80,000-90,000 a year"))
-        self.assertNotIn("SEEK email", {j["source"] for j in store.to_judge(100)})
+    def test_problems_are_shown(self):
+        unread = "\n".join(line for line in self.output([]).splitlines() if "plaintextBody" not in line)
+        self.assertEqual(alerts.understand(unread), {"error": "Claude read only 0 of 1 alert emails"})
+        for output in ("", self.output([], is_error=True, result="login expired"), json.dumps({"type": "result", "structured_output": {"jobs": []}})):
+            self.assertIn("error", alerts.understand(output))
+        alerts.save(alerts.understand(""))
+        self.assertIn("Job alerts", runner.problem())
+        self.assertIsNone(db.event("ok Alerts"))
 
 
 class Requests(Base):

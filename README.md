@@ -3,7 +3,7 @@
 Collects job ads every day, removes the unsuitable ones with plain rules, has an LLM compare the rest with my skills, and shows the results on a dashboard. I decide what to apply for: it never contacts an employer.
 
 ```
-schedule → 41 company job boards + Himalayas + Adzuna + SEEK alert emails → rules → SQLite
+schedule → 41 company job boards + Himalayas + Adzuna + job alert emails → rules → SQLite
              → LLM marks each requirement: met, partly met or missing
              → code sets the label → dashboard: apply or skip
 ```
@@ -39,5 +39,6 @@ Open http://localhost:5174. The first start takes a few minutes.
 1. Copy `.env.example` to `.env`, `settings.example.json` to `settings.local.json` and `profile.example.md` to `profile.local.md`, then fill them in. Git ignores your copies.
 2. Get free [Adzuna keys](https://developer.adzuna.com/), and a Claude token from `claude setup-token`. The token uses your own Claude plan, not the paid API.
 3. Run `docker compose -f compose.dev.yml up -d`, then press **Run now** or turn on **Schedule**.
+4. Optional, for SEEK, LinkedIn and Indeed job alerts: connect Gmail in claude.ai, log in to Claude Code on this computer, and have cron run `python3 alerts.py` once a day.
 
 There is no login, so it's open to your own computer only. `BIND=0.0.0.0` in `.env` opens it to your network. Check each job site's terms before using it for anything but your own job search.

@@ -1,9 +1,6 @@
 """Job sources: Adzuna, Himalayas and company job boards. Each adds ads to a list as it goes, so a stop keeps what it got.
 Rate limits come first: one request at a time, a pause after each, and a source is left alone once it says to slow down."""
-import email
-import email.policy
 import html
-import imaplib
 import json
 import os
 import re
@@ -13,10 +10,9 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from rules import DROP, TECH, norm, stated_pay
+from rules import DROP, TECH, norm
 
 MAX_ADZUNA_CALLS = 70
-SEEK_ALERTS = "jobmail@s.seek.com.au"
 AUD = dict(AUD=1, USD=1.5, EUR=1.7, GBP=2, SGD=1.15, CAD=1.1, NZD=.9, PHP=.026, INR=.017)  # rough, only for clear fails
 PER_YEAR = dict(hourly=1900, daily=230, weekly=50, monthly=12, annual=1)
 BOARDS = dict(
@@ -223,50 +219,6 @@ def board_ad(site, slug, company, r):
 def fill(net, ad):
     """Fetch the text of a Greenhouse ad."""
     ad["text"] = plain(html.unescape(net.get(ad["more"], .5)["content"]))
-
-
-def seek_emails(net, days, out, log):
-    """Jobs in SEEK's own alert emails. Opens the inbox read-only, reads only mail from SEEK's alert address, and never contacts SEEK."""
-    try:
-        with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30) as box:
-            try:
-                box.login(os.environ["GMAIL_ADDRESS"], os.environ["GMAIL_APP_PASSWORD"].replace(" ", ""))
-            except imaplib.IMAP4.error:
-                raise SlowDown("refused the Gmail login") from None
-            box.select("INBOX", readonly=True)
-            ids = box.search(None, "FROM", SEEK_ALERTS, "SINCE", time.strftime("%d-%b-%Y", time.gmtime(time.time() - days * 86400)))[1][0].split()
-            for i in ids[-60:]:
-                message = email.message_from_bytes(box.fetch(i, "(BODY.PEEK[])")[1][0][1], policy=email.policy.default)
-                body = message.get_body(("plain",))
-                if ads := seek_ads(body.get_content() if body else "", message["date"].datetime.strftime("%Y-%m-%d")):
-                    out += ads
-                else:
-                    log(f"No jobs found in the SEEK email \"{message['subject']}\"", "warn")
-            log(f"SEEK emails: {len(ids)} read")
-            return True
-    except (OSError, imaplib.IMAP4.error) as e:
-        log(f"SEEK emails: couldn't read the inbox ({type(e).__name__})", "warn")
-
-
-def seek_ads(text, sent):
-    """The jobs in one alert email: title, company and place, sometimes pay or a one-line pitch."""
-    ads, parts = [], re.split(r"\[https://(?:au|www)\.seek\.com(?:\.au)?/job/(\d+)[^\]]*\]", text.replace("\r", ""))
-    for block, number in zip(parts[::2], parts[1::2]):
-        block = re.split(r"\]\S*|right for you\.", block)[-1]  # after the last logo or the greeting
-        block = re.sub(r"(?m)^(logo|jobs you may have missed|matches your preference.*|(very )?strong applicant)\s*$", "", block, flags=re.I)
-        head, *rest = [p.strip().split("\n") for p in re.split(r"\n\s*\n", block) if p.strip()] or [[]]
-        lines = [line.strip() for p in rest for line in p]
-        if len(head) < 2 or not lines:
-            continue
-        posted = next((datetime.strptime(m[1], "%d %b %Y").strftime("%Y-%m-%d") for x in lines if (m := re.match(r"Posted on (\d+ \w{3} \d{4})$", x))), sent)
-        lines = [x for x in lines if not x.startswith("Posted on ")]
-        title, area = " ".join(head[:-1]), lines[0] if lines else ""  # a long title is wrapped over two lines
-        remote = bool(re.search(r"\bremote\b|work from home", title + " " + area, re.I))
-        place = next((t for t in ("Sydney", "Melbourne") if t in area), "Remote" if remote else "Australia" if area == "Australia" else "")
-        if place:
-            ads.append(dict(source="SEEK email", title=title, company=head[-1], place=place, remote=remote, posted=posted, pay=stated_pay("\n".join(lines)),
-                            top=0, text="\n".join(lines[1:]), url=f"https://au.seek.com/job/{number}"))
-    return ads
 
 
 def on_company_site(ad, site_ads):

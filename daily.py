@@ -26,14 +26,12 @@ def run():
 def collect(net=None):
     net = net or sources.Net(wait)
     found, listed = {}, {}
-    steps = {"Company sites": lambda *a: sources.boards(*a, listed), "Himalayas": lambda *a: sources.himalayas(*a, rules.settings()["can_work_in"]), "Adzuna": sources.adzuna, "SEEK emails": sources.seek_emails}
+    steps = {"Company sites": lambda *a: sources.boards(*a, listed), "Himalayas": lambda *a: sources.himalayas(*a, rules.settings()["can_work_in"]), "Adzuna": sources.adzuna}
     for name, fetch in steps.items():
         found[name] = []
         if name == "Adzuna" and not (os.environ.get("ADZUNA_APP_ID") and os.environ.get("ADZUNA_APP_KEY")):
             log("Skipping Adzuna: add ADZUNA_APP_ID and ADZUNA_APP_KEY to .env", "warn")
             continue
-        if name == "SEEK emails" and not (os.environ.get("GMAIL_ADDRESS") and os.environ.get("GMAIL_APP_PASSWORD")):
-            continue  # optional
         gap = db.hours_since(f"ok {name}") / 24  # look back to the last time it fully worked, with a day to spare
         days = 7 if math.isinf(gap) else min(14, math.ceil(gap) + 1)
         log(f"Checking {name}, last {days} days")
@@ -56,7 +54,7 @@ def sort_out(net, found):
         mine["applied"].setdefault(month, []).extend(names)
     keys, fps = store.known()
     site_ads = found["Company sites"]
-    ads = [a for a in site_ads if not a["old"]] + found["Himalayas"] + [sources.on_company_site(a, site_ads) or a for a in found["Adzuna"] + found["SEEK emails"]]
+    ads = [a for a in site_ads if not a["old"]] + found["Himalayas"] + [sources.on_company_site(a, site_ads) or a for a in found["Adzuna"]]
     new = removed = 0
     fetch_text = True
     for ad in ads:
