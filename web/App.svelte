@@ -17,6 +17,7 @@
   let openId = $state(null) // job picked in the list
   let job = $state(null) // that job in full
   let place = $state("all"), kind = $state("all"), q = $state("")
+  let sort = $state(localStorage.getItem("sort") ?? "best")
   let status = $state({ counts: {}, missing: [] })
   let panel = $state("") // "log" or "schedule"
   let log = $state([])
@@ -26,13 +27,32 @@
   let copied = $state(false)
   let logBox = $state()
 
+  // the low end of the pay as rough Australian dollars a year, only for sorting; 0 when unknown
+  const RATES = { A$: 1, USD: 1.5, EUR: 1.7, GBP: 2 }
+  const PERIODS = { hourly: 1976, daily: 230, weekly: 52, monthly: 12, annual: 1 }
+  function yearly(pay) {
+    const [, currency, low, period] = (pay ?? "").match(/^(A\$|[A-Z]{3} )([\d,.]+)-[\d,.]+ ?(\w*)/) ?? []
+    if (!low) return 0
+    const amount = +low.replaceAll(",", "")
+    const guess = amount < 250 ? "hourly" : amount < 3000 ? "daily" : "annual" // Adzuna doesn't name the period
+    return amount * (PERIODS[period || guess] ?? 0) * (RATES[currency.trim()] ?? 0)
+  }
+  // "best" keeps the server's order
+  const SORTS = {
+    newest: (a, b) => (b.posted ?? "").localeCompare(a.posted ?? ""),
+    pay: (a, b) => yearly(b.pay) - yearly(a.pay),
+    company: (a, b) => a.company.localeCompare(b.company),
+  }
+
   const visible = $derived(
-    jobs.filter(
-      (j) =>
-        (place === "all" || (place === "Remote" ? j.place.startsWith("Remote") : j.place === place)) &&
-        (kind === "all" || (kind === "tech") === (j.kind === "tech")) &&
-        `${j.title} ${j.company}`.toLowerCase().includes(q.toLowerCase()),
-    ),
+    jobs
+      .filter(
+        (j) =>
+          (place === "all" || (place === "Remote" ? j.place.startsWith("Remote") : j.place === place)) &&
+          (kind === "all" || (kind === "tech") === (j.kind === "tech")) &&
+          `${j.title} ${j.company}`.toLowerCase().includes(q.toLowerCase()),
+      )
+      .sort(SORTS[sort] ?? (() => 0)),
   )
 
   async function api(path, method = "GET", body) {
@@ -239,13 +259,17 @@
 
   <div class="grid min-h-0 flex-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
     <section class="flex min-h-0 flex-col gap-2 {openId ? 'hidden md:flex' : ''}" aria-label="Job list">
-      <div class="flex gap-2">
-        <Input type="search" class="min-w-0 flex-1" placeholder="Search" aria-label="Search" bind:value={q} />
-        <select class={select} aria-label="Place" bind:value={place}>
+      <div class="flex flex-wrap gap-2">
+        <Input type="search" class="basis-full" placeholder="Search" aria-label="Search" bind:value={q} />
+        <select class="{select} min-w-0 flex-1" aria-label="Sort by" bind:value={sort} onchange={() => localStorage.setItem("sort", sort)}>
+          <option value="best">{tab === "new" ? "Best match" : "Latest change"}</option>
+          <option value="newest">Newest ad</option><option value="pay">Highest pay</option><option value="company">Company A-Z</option>
+        </select>
+        <select class="{select} min-w-0 flex-1" aria-label="Place" bind:value={place}>
           <option value="all">All places</option>
           {#each ["Sydney", "Melbourne", "Remote", "Australia"] as p}<option>{p}</option>{/each}
         </select>
-        <select class={select} aria-label="Type of job" bind:value={kind}>
+        <select class="{select} min-w-0 flex-1" aria-label="Type of job" bind:value={kind}>
           <option value="all">All types</option><option value="tech">Tech</option><option value="other">Other</option>
         </select>
       </div>
