@@ -4,7 +4,7 @@ Reading job ads takes time, and most of them don't suit me. This app collects ne
 
 It runs on a Debian mini PC. The first live run took under 7 minutes and found 264 different jobs. The rules removed 154 of them before the AI read anything.
 
-![Dashboard in dark mode: a list of jobs with pay and match, and one job open with each requirement marked and a draft message](screenshots/dashboard.png)
+![Dashboard in dark mode: a list of jobs with pay and a verdict, one job open with each requirement marked and its apply pack, and the box for asking Claude](screenshots/dashboard.png)
 
 *Screenshots use made-up ads.*
 
@@ -24,7 +24,7 @@ Every removed job stays visible with the rule that removed it, and one click bri
 
 <table>
   <tr>
-    <td width="72%"><img src="screenshots/removed.png" alt="The log of a run, and the removed jobs with the reason for each"></td>
+    <td width="72%"><img src="screenshots/removed.png" alt="The removed jobs, with the reason for each"></td>
     <td width="28%"><img src="screenshots/phone.png" alt="The same dashboard on a phone"></td>
   </tr>
 </table>
