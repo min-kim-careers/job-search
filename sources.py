@@ -2,7 +2,6 @@
 Rate limits come first: one request at a time, a pause after each, and a source is left alone once it says to slow down."""
 import html
 import json
-import os
 import re
 import time
 import urllib.error
@@ -10,6 +9,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+from pipeline import keys
 from rules import DROP, TECH, norm
 
 MAX_ADZUNA_CALLS = 70
@@ -68,9 +68,16 @@ def day(unix):
     return str(datetime.fromtimestamp(unix, timezone.utc).date())
 
 
-def adzuna_searches():
-    """(field, words, city, extra setting) for each search."""
+def check_adzuna(app_id, app_key):
+    """One small request, to test keys before they are saved."""
+    Net(time.sleep).get("https://api.adzuna.com/v1/api/jobs/au/search/1?" + urllib.parse.urlencode({"app_id": app_id, "app_key": app_key, "results_per_page": 1}), 0)
+
+
+def adzuna_searches(titles=()):
+    """(field, words, city, extra setting) for each search. titles: the owner's. Without any, these are for a junior developer."""
     it, title = ("category", "it-jobs"), "title_only"
+    if titles:
+        return [(title, t, city, None if city else ("what", "remote")) for t in titles for city in ("Sydney", "Melbourne", "")]
     q = [(title, t, "", it) for t in ("junior", "associate", "python", "devops")]
     q += [("what_phrase", "entry level", "", it), (title, "software engineer", "", ("what", "remote")),
           (title, "developer", "", ("what", "remote")), (title, "remote", "", None)]
@@ -84,15 +91,15 @@ def adzuna_searches():
     return q
 
 
-def adzuna(net, days, out, log):
+def adzuna(net, days, out, log, titles=()):
     """Extracts only, so these are never fully checked. Returns True if every search worked."""
-    searches, failed, first = adzuna_searches(), 0, net.calls
+    searches, failed, first = adzuna_searches(titles), 0, net.calls
     for field, words, city, extra in searches:
         for page in (1, 2):
             if net.calls - first >= MAX_ADZUNA_CALLS:
                 log(f"Adzuna: stopped at {MAX_ADZUNA_CALLS} requests, the limit for one run", "warn")
                 return False
-            params = {"app_id": os.environ["ADZUNA_APP_ID"], "app_key": os.environ["ADZUNA_APP_KEY"], field: words,
+            params = {"app_id": keys.get("ADZUNA_APP_ID"), "app_key": keys.get("ADZUNA_APP_KEY"), field: words,
                       "max_days_old": days, "results_per_page": 50, "sort_by": "date"}
             if extra:
                 params[extra[0]] = extra[1]

@@ -14,10 +14,12 @@ services:
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
       DB_PATH: ${DB_PATH:-data/jobs.db}
-      ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}          # these come from .env (not committed)
+      ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}          # from .env (not committed). Keys saved in Settings are used first
       ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}   # from: claude setup-token. Uses your Claude plan, not the paid API
       CLAUDE_MODEL: ${CLAUDE_MODEL:-haiku}
+      BIND: ${BIND:-127.0.0.1}                   # these two let Settings say who can open the app
+      TAILSCALE_IP: ${TAILSCALE_IP:-}
     restart: unless-stopped
 
   web:
@@ -28,7 +30,7 @@ services:
       - node-modules:/web/node_modules   # packages stay in here, not in the project folder
     environment:
       API_URL: http://api:8000
-    command: sh -c "npm i -g pnpm@10.8.0 && pnpm install --store-dir /web/node_modules/.store && pnpm dev --host 0.0.0.0"
+    command: sh -c "npm i -g pnpm@10.8.0 && CI=true pnpm install --no-frozen-lockfile --store-dir /web/node_modules/.store && pnpm dev --host 0.0.0.0"
     ports:
       # only this computer can open the app; BIND=0.0.0.0 in .env opens it to your network (there is no login)
       - "${BIND:-127.0.0.1}:5174:5173"

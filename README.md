@@ -13,7 +13,7 @@ It runs on a Debian mini PC. The first live run took under 7 minutes and found 2
 ## How it works
 
 ```
-41 company job boards, Himalayas, Adzuna, job alert emails
+41 company job boards, Himalayas, Adzuna, Indeed, job alert emails
   > rules remove clear mismatches > SQLite
   > AI marks each requirement: met, partly met or missing
   > code turns the marks into Good, Fair or Long shot
@@ -31,9 +31,11 @@ Every removed job stays visible with the rule that removed it, and one click bri
 
 ## Problems I had to solve
 
-**The same ad should always get the same label.** The AI only fills in a JSON schema with its marks. Tested Python code decides the label from them.
+**The same ad should always get the same label.** The AI only fills in a JSON schema with its marks. Tested Python code decides the label and the order from them, and a missing core skill counts more than a missing side one.
 
-**Most ads arrive cut off.** Adzuna sends the first 500 characters. In the first live run, an ad that showed only the company's introduction was marked "apply". Now a job with no visible requirements can't get that, and a cut-off ad is never rated above Fair.
+**Most ads arrive cut off.** Adzuna sends the first 500 characters. In the first live run, an ad that showed only the company's introduction was marked "apply". Now a job with no visible requirements can't get that, and a cut-off ad is never rated above Fair. Those jobs are labelled "Needs full ad" instead of "Maybe". If Indeed or the company's own site has the whole ad, the app adds it and has the job judged again. Otherwise I paste it in.
+
+**The AI didn't learn why I skipped a job.** Each job has a feedback box. My notes go to the AI with every check, and I can delete them. One comment only becomes a general rule if I wrote it as one.
 
 **The pay data can be wrong.** Adzuna listed one job at A$6,500-11,500 when the ad itself said $80,000-100,000. The app now reads pay from the ad's text first, and hides figures that can't be a yearly wage.
 
@@ -45,12 +47,13 @@ Every removed job stays visible with the rule that removed it, and one click bri
 
 ## How it was built
 
-The design decisions are mine, and the code was written with Claude. [`AGENTS.md`](AGENTS.md) has the rules an AI assistant must follow when it works on this project. There are 35 offline tests, which contact no job site and no AI.
+The design decisions are mine, and the code was written with Claude. [`AGENTS.md`](AGENTS.md) has the rules an AI assistant must follow when it works on this project. There are 62 offline tests, which contact no job site and no AI.
 
 ## Limits
 
 - There is no login. It is built for one person on a private network.
-- Alert emails only contain job titles, and those jobs aren't checked by the AI.
+- It searches for the job titles in My prompt. The first time, the AI picks them from your resume and what you wrote there. Places are fixed to Sydney, Melbourne and remote.
+- Alert emails only contain job titles. The AI checks those jobs once you paste the full ad.
 - The AI can be wrong. Read the full ad before applying.
 - It has been running on live job sites since 28 December 2026, and the rules are still being tuned.
 
@@ -76,10 +79,10 @@ To run the tests, use `docker compose -f compose.dev.yml exec api python test_ap
 <details>
 <summary><b>Use it for real</b></summary>
 
-1. Copy `.env.example` to `.env`, `settings.example.json` to `settings.local.json` and `profile.example.md` to `profile.local.md`, then fill them in. Git ignores your copies.
-2. Get free [Adzuna keys](https://developer.adzuna.com/), and a Claude token from `claude setup-token`. The token uses your own Claude plan, not the paid API.
-3. Run `docker compose -f compose.dev.yml up -d`, then press **Run now** or turn on **Schedule**.
-4. Optional, for SEEK, LinkedIn and Indeed job alerts: connect Gmail in claude.ai, log in to Claude Code on this computer, and have cron run `python3 alerts.py` once a day.
+1. Copy `settings.example.json` to `settings.local.json` and fill it in. Git ignores your copy.
+2. Run `docker compose -f compose.dev.yml up -d`, open the dashboard and describe yourself in **My prompt**. In **Settings**, add free [Adzuna keys](https://developer.adzuna.com/) and choose the AI: your own Claude plan (a token from `claude setup-token`), Gemini, OpenAI, the Claude API or OpenRouter. Some of these cost money for each use. Keys can also go in `.env`.
+3. Press **Upload resume** (PDF, Word or text), then **Get new jobs** or turn on **Schedule**.
+4. Optional, for Indeed and for SEEK and LinkedIn job alert emails: connect Indeed and Gmail in claude.ai, then log Claude in once inside the container: `docker compose -f compose.dev.yml exec api python alerts.py login`. Check that you are happy with [Indeed's terms](https://www.indeed.com/legal) on automated use first. The login is saved in `data/claude`, so keep that folder private.
 
 By default only your own computer can open the dashboard. `BIND=0.0.0.0` in `.env` opens it to your whole network, and everyone on it can then change your jobs. Check each job site's terms before using it for anything but your own job search.
 

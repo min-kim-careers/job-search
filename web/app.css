@@ -1,12 +1,15 @@
 @import "tailwindcss";
 @import "shadcn-svelte/tailwind.css";
 
-/* The app's colours, under shadcn's names: cool white and ink, with plum (primary) for actions and whatever is picked.
+/* The app's colours, under shadcn's names: cool white and plum in light mode, a violet, pink and peach sunset in dark mode.
+   sky: the picture behind the cards.
+   primary: actions and whatever is picked. Main buttons fade from primary to primary-end.
    success, warning, destructive: how good a match is, and problems. Dark ones follow the system setting;
    color-scheme also darkens menus and scrollbars. */
 :root {
   color-scheme: light dark;
   --radius: 0.375rem;
+  --sky: none;
   --background: oklch(0.975 0.006 300);
   --foreground: oklch(0.24 0.03 305);
   --card: oklch(1 0 0);
@@ -14,6 +17,8 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.24 0.03 305);
   --primary: oklch(0.42 0.135 325);
+  --primary-end: oklch(0.42 0.135 325);
+  --link: oklch(0.42 0.135 325);
   --primary-foreground: oklch(0.985 0.005 320);
   --secondary: oklch(0.93 0.014 310);
   --secondary-foreground: oklch(0.24 0.03 305);
@@ -30,26 +35,29 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.17 0.018 305);
-    --foreground: oklch(0.94 0.008 300);
-    --card: oklch(0.215 0.022 305);
-    --card-foreground: oklch(0.94 0.008 300);
-    --popover: oklch(0.215 0.022 305);
-    --popover-foreground: oklch(0.94 0.008 300);
-    --primary: oklch(0.79 0.115 325);
-    --primary-foreground: oklch(0.2 0.05 325);
-    --secondary: oklch(0.29 0.028 308);
-    --secondary-foreground: oklch(0.94 0.008 300);
-    --muted: oklch(0.27 0.022 305);
-    --muted-foreground: oklch(0.73 0.018 300);
-    --accent: oklch(0.32 0.055 322);
-    --accent-foreground: oklch(0.94 0.008 300);
-    --destructive: oklch(0.74 0.14 25);
-    --success: oklch(0.8 0.13 152);
-    --warning: oklch(0.83 0.115 80);
-    --border: oklch(1 0 0 / 11%);
-    --input: oklch(1 0 0 / 18%);
-    --ring: oklch(0.66 0.12 325);
+    --sky: linear-gradient(#33235a, #5f3672 35%, #a9527f 70%, #e08a72);
+    --background: #1c1230;
+    --foreground: #fff3ee;
+    --card: #281a42;
+    --card-foreground: #fff3ee;
+    --popover: #281a42;
+    --popover-foreground: #fff3ee;
+    --primary: #ec6a9f;
+    --primary-end: #fbaa70;
+    --primary-foreground: #1c1230;
+    --link: #ffa3c7;
+    --secondary: #4a3073;
+    --secondary-foreground: #fff3ee;
+    --muted: #36245a;
+    --muted-foreground: #c9b6dc;
+    --accent: #54295f;
+    --accent-foreground: #fff3ee;
+    --destructive: #ff8080;
+    --success: #8fe0c0;
+    --warning: #f9c366;
+    --border: #ffffff1f;
+    --input: #ffffff33;
+    --ring: #ec6a9f;
   }
 }
 
@@ -66,6 +74,8 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-end: var(--primary-end);
+  --color-link: var(--link);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -86,5 +96,11 @@
   }
   body {
     @apply bg-background text-foreground;
+    background-image: var(--sky);
   }
+}
+
+/* main buttons fade from primary to primary-end */
+[data-slot="button"].bg-primary {
+  background-image: linear-gradient(to right, var(--primary), var(--primary-end));
 }

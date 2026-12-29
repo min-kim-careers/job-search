@@ -34,19 +34,19 @@ def wait(seconds):
         time.sleep(min(left, 1))
 
 
-def start(title, work):
-    """Run work() in the background. Returns False if a job is already running."""
+def start(title, work, main=True):
+    """Run work() in the background. Returns False if a job is already running. main=False: a small job, whose success doesn't hide a failed run."""
     with lock:
         if job["running"]:
             return False
         job.update(running=True, stop=False, id=db.next_job(), started=time.time())
         errors.clear()
     log(title, "job")
-    threading.Thread(target=_run, args=(work,), daemon=True).start()
+    threading.Thread(target=_run, args=(work, main), daemon=True).start()
     return True
 
 
-def _run(work):
+def _run(work, main):
     try:
         work()
     except Stopped:
@@ -58,7 +58,7 @@ def _run(work):
         log(f"Finished in {seconds // 60} min {seconds % 60} s" + (f", {len(errors)} problem(s)" if errors else ""), "warn" if errors else "ok")
         if errors:
             db.set_event("run_failed", errors[0][:250])
-        elif not job["stop"]:
+        elif main and not job["stop"]:
             db.set_event("run_ok")
             db.clear_event("run_failed")
         job["running"] = False
@@ -73,9 +73,9 @@ def due_times(s):
 
 
 def next_run():
+    """The next scheduled time, or None if the schedule is off."""
     s = db.schedule()
-    later = [d for d in due_times(s) if d.timestamp() > time.time()]
-    return f"{later[0]:%a %d %b, %H:%M}" if s["enabled"] and later else ""
+    return next((d for d in due_times(s) if d.timestamp() > time.time()), None) if s["enabled"] else None
 
 
 def problem():

@@ -2,11 +2,11 @@
 import json
 import time
 
+import rules
 from pipeline import db
-from rules import facts, norm
+from rules import blocked, facts, norm
 
 COLUMNS = ("key", "fp", "source", "title", "company", "place", "kind", "posted", "pay", "url", "text", "points", "why", "warnings", "status", "reason")
-VERDICTS = ("apply", "maybe", "skip")
 
 
 def init():
@@ -14,7 +14,12 @@ def init():
     db.run("""CREATE TABLE IF NOT EXISTS jobs (
         id INTEGER PRIMARY KEY, key TEXT UNIQUE, fp TEXT, source TEXT, title TEXT, company TEXT, place TEXT, kind TEXT, posted TEXT, pay TEXT,
         url TEXT, text TEXT, points INTEGER, why TEXT, warnings TEXT, status TEXT, reason TEXT, found_at REAL, decided_at REAL,
-        tries INTEGER DEFAULT 0, answer TEXT, label TEXT, fit REAL, verdict TEXT, message TEXT, model TEXT, prompt_version INTEGER)""")
+        tries INTEGER DEFAULT 0, answer TEXT, label TEXT, fit REAL, verdict TEXT, message TEXT, model TEXT, prompt_version INTEGER, full_text TEXT, rank INTEGER)""")
+    have = {c["name"] for c in db.run("PRAGMA table_info(jobs)")}
+    for name, kind in (("full_text", "TEXT"), ("rank", "INTEGER")):  # the whole ad, from the owner or another site. The order in the list
+        if name not in have:
+            db.run(f"ALTER TABLE jobs ADD COLUMN {name} {kind}")
+    db.run("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, job_id INTEGER, text TEXT, time REAL)")  # the owner's feedback for the AI
 
 
 def key(ad):
@@ -34,24 +39,61 @@ def known():
     return {r["key"] for r in rows}, {r["fp"] for r in rows}
 
 
+def cut_off():
+    """{key: job} to review with only a title or an extract, so a full ad from another site can be added to it."""
+    return {j["key"]: j for j in db.run("SELECT * FROM jobs WHERE status = 'new' AND full_text IS NULL AND (source = 'Adzuna' OR source LIKE '% email')")}
+
+
+def repeat_of(ad):
+    """The company of a job to review that is the same ad under another name: the same title and mostly the same words. Or ""."""
+    def runs(text):
+        words = norm(text).split()
+        return {tuple(words[i:i + 4]) for i in range(len(words) - 3)}
+    mine = runs(ad["text"])
+    for j in db.run("SELECT title, company, text FROM jobs WHERE status = 'new'") if len(mine) >= 20 else []:
+        if norm(j["title"]) == norm(ad["title"]) and len(theirs := runs(j["text"])) >= 20 and len(mine & theirs) >= .6 * min(len(mine), len(theirs)):
+            return j["company"]
+    return ""
+
+
 def add(ad, status="new", reason=""):
     row = ad | {"key": key(ad), "status": status, "reason": reason, "why": json.dumps(ad.get("why", [])), "warnings": json.dumps(ad.get("warnings", []))}
     db.run(f"INSERT OR REPLACE INTO jobs ({','.join(COLUMNS)}, found_at) VALUES ({','.join('?' * len(COLUMNS))}, ?)",
            [row.get(c, "") for c in COLUMNS] + [time.time()])
 
 
-def to_judge(limit, max_tries=3):
-    """Jobs not judged yet, best rule score first. Alert emails only have the title, so there's nothing to judge."""
-    return db.run("SELECT * FROM jobs WHERE status = 'new' AND source NOT LIKE '% email' AND answer IS NULL AND tries < ? ORDER BY points DESC, posted DESC LIMIT ?", (max_tries, limit))
+TO_JUDGE = "status = 'new' AND (source NOT LIKE '% email' OR full_text IS NOT NULL) AND answer IS NULL AND tries < 3"
 
 
-def to_write():
-    """Jobs worth applying to that have no message yet. "" means one was written but broke the rules."""
-    return db.run("SELECT * FROM jobs WHERE status = 'new' AND verdict = 'apply' AND message IS NULL ORDER BY fit DESC")
+def to_judge(limit):
+    """Jobs not judged yet: development first (see rules.field), then the best rule score. Weak ones are left out. Alert emails only have the title, so there's nothing to judge until the full ad is pasted."""
+    mine = rules.settings()
+    jobs = [j for j in db.run(f"SELECT * FROM jobs WHERE {TO_JUDGE} ORDER BY points DESC, posted DESC") if j["full_text"] or not rules.weak(j, mine)]
+    return sorted(jobs, key=lambda j: rules.field(j, mine))[:limit]
+
+
+def judged():
+    return [_parsed(r) for r in db.run("SELECT * FROM jobs WHERE status = 'new' AND answer IS NOT NULL")]
+
+
+def find(job_key):
+    return db.run("SELECT id FROM jobs WHERE key = ?", (job_key,))[0]["id"]
+
+
+def waiting():
+    return len(to_judge(None))
 
 
 def update(job_id, **fields):
     db.run(f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?", (*fields.values(), job_id))
+
+
+def remove_blocked(name):
+    """Remove the undecided jobs from a company just blocked. Returns how many."""
+    found = [j["id"] for j in db.run("SELECT id, company FROM jobs WHERE status = 'new'") if blocked(j["company"], [name])]
+    for i in found:
+        update(i, status="removed", reason="excluded company", decided_at=time.time())
+    return len(found)
 
 
 def close_missing(listed, max_days=30):
@@ -69,13 +111,17 @@ def _parsed(row):
 
 
 def listing(status):
-    """Jobs for the dashboard, without the ad text. To review: best first. Others: newest decision first."""
-    order = """CASE verdict WHEN 'apply' THEN 0 WHEN 'maybe' THEN 1 WHEN 'skip' THEN 3 ELSE 2 END,
-               CASE label WHEN 'Good' THEN 0 WHEN 'Fair' THEN 1 ELSE 2 END, fit DESC, points DESC, posted DESC"""
+    """Jobs for the dashboard, without the ad text. To review: best verdict first, then development first, then the order score. Others: newest decision first."""
+    order = "rank DESC, points DESC, posted DESC" if status == "new" else "COALESCE(decided_at, found_at) DESC"
+    mine = rules.settings()
+    jobs = [_row(_parsed(r)) for r in db.run(f"""SELECT id, source, title, company, place, kind, posted, pay, points, warnings, reason, label, fit, verdict,
+                                                 found_at, decided_at, COALESCE(full_text, text) AS text, answer, full_text IS NOT NULL AS has_full FROM jobs WHERE status = ? ORDER BY {order} LIMIT 500""", (status,))]
     if status != "new":
-        order = "COALESCE(decided_at, found_at) DESC"
-    return [_row(_parsed(r)) for r in db.run(f"""SELECT id, source, title, company, place, kind, posted, pay, points, warnings, reason, label, fit, verdict,
-                                                 found_at, decided_at, text, answer FROM jobs WHERE status = ? ORDER BY {order} LIMIT 500""", (status,))]
+        return jobs
+    group = {"apply": 0, "maybe": 1, "open": 1, None: 2, "skip": 3}
+    for j in jobs:
+        j["weak"] = not j["verdict"] and not j["has_full"] and rules.weak(j, mine)
+    return sorted(jobs, key=lambda j: (group[j["verdict"]] + j["weak"], rules.field(j, mine)))
 
 
 def _row(job):
@@ -86,7 +132,22 @@ def _row(job):
 
 def get(job_id):
     rows = db.run("SELECT * FROM jobs WHERE id = ?", (job_id,))
-    return _parsed(rows[0]) if rows else None
+    return _parsed(rows[0]) | {"notes": notes(job_id)} if rows else None
+
+
+def notes(job_id=None, limit=500):
+    """The owner's feedback, newest first: on one job, or on all of them."""
+    where, params = ("WHERE n.job_id = ?", (job_id,)) if job_id else ("", ())
+    return db.run(f"SELECT n.*, j.title, j.company FROM notes n LEFT JOIN jobs j ON j.id = n.job_id {where} ORDER BY n.id DESC LIMIT ?", (*params, limit))
+
+
+def add_note(job_id, text):
+    db.run("INSERT INTO notes (job_id, text, time) VALUES (?,?,?)", (job_id, text, time.time()))
+
+
+def change_note(note_id, text):
+    """Empty text deletes it."""
+    db.run("UPDATE notes SET text = ? WHERE id = ?", (text, note_id)) if text else db.run("DELETE FROM notes WHERE id = ?", (note_id,))
 
 
 def counts():
