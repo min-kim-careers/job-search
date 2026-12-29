@@ -2,4 +2,3 @@ fastapi
 uvicorn
 tzdata
 claude-agent-sdk
-pypdf

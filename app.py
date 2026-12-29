@@ -1,6 +1,5 @@
-"""API server for the dashboard (web/), and the daily schedule."""
-import json
-import os
+"""API server for the dashboard (web/), and the daily schedule. The dashboard only shows jobs and saves decisions.
+The rest is for the owner's AI assistant, which calls it when asked (see AGENTS.md)."""
 import re
 import threading
 import time
@@ -10,20 +9,17 @@ from typing import Literal
 from zoneinfo import available_timezones
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
+import chat
 import daily
 import judge
-import resume
 import rules
-import sources
 import store
-from pipeline import db, keys, llm, runner
+from pipeline import db, llm, runner
 
 DEMO = db.PATH.stem == "demo"  # made-up ads: never contacts job sites or an AI
-OPEN_TO = [a for a in (os.environ.get("BIND"), os.environ.get("TAILSCALE_IP")) if a and not a.startswith("127.")]  # addresses other devices can use
 
 app = FastAPI()
 store.init()
@@ -41,29 +37,9 @@ async def same_site_only(request: Request, call_next):
 
 @app.get("/api/status")
 def status():
-    """The current job, counts, any problem, and what still needs setting up (never the keys)."""
-    missing = [name for name, ok in (("Adzuna", keys.get("ADZUNA_APP_ID") and keys.get("ADZUNA_APP_KEY")), ("the AI", llm.ready())) if not ok]
-    return runner.job | {"counts": store.counts(), "problem": runner.problem(), "missing": [] if DEMO else missing, "demo": DEMO,
-                         "next": f"{due:%a %d %b, %H:%M}" if (due := runner.next_run()) else "", "ai": llm.name(), "resume": bool(resume.get()),
-                         "waiting": store.waiting(), "batch": daily.MAX_JUDGED, "fetch_at": daily.fetch_at(), "clash": daily.clash()}
-
-
-class View(BaseModel):
-    filters: dict[str, bool | list[str]]
-    sort: str = Field(max_length=20)
-
-
-@app.get("/api/view")
-def view():
-    """The filters and sort order last used, on any device."""
-    saved = db.event("view")
-    return json.loads(saved["note"]) if saved else {}
-
-
-@app.put("/api/view")
-def save_view(v: View):
-    db.set_event("view", v.model_dump_json())
-    return {"ok": True}
+    """The current run, counts, any problem, the next scheduled run, and when new jobs can be fetched again (0 = now)."""
+    return runner.job | {"counts": store.counts(), "problem": runner.problem(), "demo": DEMO, "waiting": store.waiting(), "batch": daily.MAX_JUDGED, "fetch_at": daily.fetch_at(),
+                         "last": db.logs(1)[-1]["msg"] if runner.job["running"] else "", "next": f"{due:%a %d %b, %H:%M}" if (due := runner.next_run()) else ""}
 
 
 @app.get("/api/jobs")
@@ -92,50 +68,17 @@ def decide(job_id: int, d: Decision):
     return {"ok": True}
 
 
-class Block(BaseModel):
-    name: str = Field(max_length=100)
-
-
-@app.post("/api/jobs/{job_id}/block")
-def block(job_id: int, req: Block):
-    """Skip this job's company from now on, and remove its undecided jobs. The name can be shorter, to cover similar ones."""
-    can_save()
-    job, name = store.get(job_id) or not_found(), req.name.strip()
-    if len(name) < 3 or "not named" in job["company"] or not rules.blocked(job["company"], [name]):
-        raise HTTPException(400, f"Use at least 3 letters from the start of a word in: {job['company']}")
+def block_name(name):
+    """Skip a company from now on, and remove its undecided jobs. Returns how many. The start of the name is enough."""
     names = rules.settings()["excluded"]
     if name.lower() not in [n.lower() for n in names]:
         rules.save(excluded=[*names, name])
-    return {"removed": store.remove_blocked(name)}
-
-
-class Note(BaseModel):
-    text: str = Field(max_length=500)
-
-
-@app.post("/api/jobs/{job_id}/notes")
-def add_note(job_id: int, note: Note):
-    if not store.get(job_id):
-        not_found()
-    if not note.text.strip():
-        raise HTTPException(400, "Write something first")
-    store.add_note(job_id, note.text.strip())
-    return store.get(job_id)
-
-
-@app.get("/api/notes")
-def all_notes():
-    return store.notes()
-
-
-@app.patch("/api/notes/{note_id}")
-def change_note(note_id: int, note: Note):
-    store.change_note(note_id, note.text.strip())
-    return store.notes()
+    return store.remove_blocked(name)
 
 
 class Check(BaseModel):
     full_text: str = Field("", max_length=30000)  # the whole ad, if the owner pasted it
+    pack: bool = False  # then write the apply pack too
 
 
 @app.post("/api/jobs/{job_id}/check")
@@ -151,19 +94,36 @@ def check(job_id: int, req: Check):
         return start("Check again", None)  # gives the reason it can't start
     if full:
         store.update(job_id, full_text=full, pay=rules.stated_pay(full) or job["pay"])
-    return start("Check again", lambda: daily.check_again(job_id), main=False)
+
+    def work():
+        daily.check_again(job_id)
+        if req.pack:
+            daily.make_pack(job_id)
+    return start("Check again", work, main=False)
 
 
-@app.post("/api/jobs/{job_id}/message")
-def message(job_id: int):
-    """Have the AI draft a message for this one job."""
-    needs_ad(store.get(job_id) or not_found())
-    return start("Write a message", lambda: daily.write_message(job_id), main=False)
+class Pack(BaseModel):
+    wish: str = Field("", max_length=1000)  # what to change or include
+
+
+@app.post("/api/jobs/{job_id}/pack")
+def make_pack(job_id: int, req: Pack):
+    """Write the letter, resume points and form answers for this one job. Part of an ad isn't enough to do it well."""
+    job = store.get(job_id) or not_found()
+    needs_ad(job)
+    if judge.extract(job):
+        raise HTTPException(400, "This is only the start of the ad. Open the ad, copy all of it and paste it here with \"make the apply pack\"")
+    return start("Apply pack", lambda: daily.make_pack(job_id, req.wish.strip()), main=False)
 
 
 def needs_ad(job):
     if not job["full_text"] and job["source"].endswith(" email"):
         raise HTTPException(400, "This job only has a title. Paste the full ad first")
+
+
+def can_save():
+    if DEMO:
+        raise HTTPException(400, "These are made-up ads, so settings can't be changed")
 
 
 def start(title, work, main=True):
@@ -195,163 +155,18 @@ def log():
     return db.logs()
 
 
-@app.get("/api/settings")
-def get_settings():
-    """What is set up. Never the keys: only the last 4 characters, and only if no other device can open the app."""
-    def info(name):
-        key = keys.get(name)
-        return {"set": bool(key), "saved": keys.is_saved(name), "end": key[-4:] if not OPEN_TO and len(key) > 12 else ""}
-    services = [{k: s[k] for k in ("name", "get_key", "cost")} | {"id": i, "models": llm.models(i)} | info(s["key"]) for i, s in llm.SERVICES.items()]
-    return {"open_to": OPEN_TO, "service": llm.service(), "services": services, "adzuna": info("ADZUNA_APP_KEY"),
-            "profile": judge.PROFILE.read_text() if judge.PROFILE.exists() else "", "blocked": rules.settings()["excluded"], "titles": rules.settings()["titles"] or [], "resume": resume.get()}
-
-
-def can_save(*values):
-    if DEMO:
-        raise HTTPException(400, "These are made-up ads, so settings can't be changed")
-    if not all(re.fullmatch(r"[!-~]+", v) for v in values):  # plain characters, no spaces
-        raise HTTPException(400, "That doesn't look like a key. Copy it again")
-
-
-class AiSettings(BaseModel):
-    service: str
-    key: str = Field("", max_length=500)     # "" = keep the saved key
-    models: str = Field("", max_length=200)  # comma-separated, tried in order
-
-
-@app.put("/api/settings/ai")
-def save_ai(req: AiSettings):
-    """Choose the AI. Each model is tested first; nothing is saved if that fails."""
-    if req.service not in llm.SERVICES:
-        raise HTTPException(400, "Unknown service")
-    name = llm.SERVICES[req.service]["key"]
-    models = llm.split(req.models) or llm.split(llm.SERVICES[req.service]["models"])
-    key = req.key.strip() or keys.get(name)
-    can_save(key, *models)
-    schema = {"type": "object", "properties": {"word": {"type": "string"}}, "required": ["word"], "additionalProperties": False}
-    works, busy = 0, ""
-    for model in models:
-        try:
-            llm.ask_with(req.service, model, key, "Answer with the word ok.", "Test", schema)
-            works += 1
-        except llm.Busy as e:  # fine if another model works
-            busy = str(e)
-        except RuntimeError as e:
-            raise HTTPException(400, f"Not saved. {e}") from None
-    if not works:
-        raise HTTPException(502, f"Not saved. Try again later: {busy}")
-    keys.save(**{"AI_SERVICE": req.service, f"{req.service.upper()}_MODEL": ",".join(models)} | ({name: key} if req.key.strip() else {}))
-    return get_settings()
-
-
-class AdzunaKeys(BaseModel):
-    app_id: str = Field(max_length=100)
-    app_key: str = Field(max_length=200)
-
-
-@app.put("/api/settings/adzuna")
-def save_adzuna(req: AdzunaKeys):
-    app_id, app_key = req.app_id.strip(), req.app_key.strip()
-    can_save(app_id, app_key)
-    try:
-        sources.check_adzuna(app_id, app_key)
-    except (sources.SlowDown, sources.Failed) as e:
-        raise HTTPException(400, f"Not saved. Adzuna: {e}") from None
-    keys.save(ADZUNA_APP_ID=app_id, ADZUNA_APP_KEY=app_key)
-    return get_settings()
-
-
-class Profile(BaseModel):
-    text: str = Field(min_length=50, max_length=10000)
-
-
-@app.put("/api/settings/profile")
-def save_profile(req: Profile):
-    can_save()
-    judge.PROFILE.write_text(req.text.strip() + "\n")
-    return get_settings()
-
-
-@app.post("/api/settings/resume/read")
-async def read_resume(request: Request):
-    """The text of an uploaded resume, for the owner to check. Nothing is saved or sent to the AI yet."""
-    data = b""
-    async for part in request.stream():
-        data += part
-        if len(data) > resume.MAX_FILE:
-            raise HTTPException(400, "That file is over 5 MB")
-    try:
-        return {"text": await run_in_threadpool(resume.read, data)}
-    except ValueError as e:
-        raise HTTPException(400, str(e)) from None
-
-
-class Resume(BaseModel):
-    text: str = Field(max_length=resume.MAX_TEXT)
-
-
-@app.put("/api/settings/resume")
-def save_resume(req: Resume):
-    can_save()
-    resume.save(req.text)
-    return get_settings()
-
-
-class Titles(BaseModel):
-    titles: list[str] = Field(max_length=50)
-
-
-@app.put("/api/settings/titles")
-def save_titles(req: Titles):
+def save_titles(titles):
     """What to search for from the next fetch. [] = the built-in searches."""
-    can_save()
-    rules.save(titles=rules.clean_titles(req.titles))
+    titles = rules.clean_titles(titles)
+    rules.save(titles=titles)
     for source in ("Adzuna", "Indeed"):
         db.clear_event(f"ok {source}")  # new searches look back a week, not only to the last fetch
-    return get_settings()
-
-
-@app.post("/api/settings/titles/suggest")
-def suggest_titles():
-    """Titles picked by the AI, for the owner to check. Nothing is saved."""
-    can_save()
-    if not llm.ready():
-        raise HTTPException(400, "No AI is connected. Add one in Settings")
-    try:
-        return {"titles": judge.titles()}
-    except (llm.Busy, RuntimeError) as e:
-        raise HTTPException(502, f"Couldn't choose them: {e}") from None
-
-
-class Blocked(BaseModel):
-    names: list[str] = Field(max_length=500)
-
-
-@app.put("/api/settings/blocked")
-def save_blocked(req: Blocked):
-    """Only changes what happens to new ads."""
-    can_save()
-    names = list(dict.fromkeys(n.strip() for n in req.names if n.strip()))
-    if any(len(n) < 2 or len(n) > 100 for n in names):
-        raise HTTPException(400, "Each name needs 2 to 100 letters")
-    rules.save(excluded=names)
-    return get_settings()
-
-
-@app.delete("/api/settings/{service}")
-def remove_key(service: str):
-    """Forget a key saved in Settings. One in .env is used again."""
-    can_save()
-    if service != "adzuna" and service not in llm.SERVICES:
-        not_found()
-    names = ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"] if service == "adzuna" else [llm.SERVICES[service]["key"]]
-    keys.save(**dict.fromkeys(names, ""))
-    return get_settings()
+    return titles
 
 
 @app.get("/api/schedule")
 def get_schedule():
-    return db.schedule() | {"timezones": sorted(available_timezones())}
+    return db.schedule()
 
 
 class ScheduleUpdate(BaseModel):
@@ -372,6 +187,130 @@ def set_schedule(req: ScheduleUpdate):
         raise HTTPException(400, "Write the time like 05:00") from None
     db.update_schedule(**new, last_run=time.time())  # wait for the next set time instead of running at once
     return get_schedule()
+
+
+class Said(BaseModel):
+    you: str = Field(max_length=30000)
+    app: str = Field(max_length=10000)
+
+
+class Message(BaseModel):
+    text: str = Field(min_length=1, max_length=30000)
+    job: int | None = None  # the job open on the dashboard
+    history: list[Said] = Field([], max_length=4)
+
+
+asking = threading.Lock()
+
+
+@app.post("/api/ask")
+def ask(req: Message):
+    """The box at the bottom of the dashboard: understand the message, then do what it asks for. show: jobs to list, if asked."""
+    can_save()
+    if not llm.ready():
+        raise HTTPException(400, "Claude has no login. Add CLAUDE_CODE_OAUTH_TOKEN to .env")
+    if not asking.acquire(blocking=False):
+        raise HTTPException(409, "Still answering the last one")
+    try:
+        reply, actions = chat.understand(req.text, req.job, [h.model_dump() for h in req.history])
+        lines, chosen = [reply], [a["do"] for a in actions]
+        if "get_jobs" in chosen and "check_jobs" in chosen and not daily.fetch_at():  # one run does both: a second can't start during the first
+            actions = [a | {"do": "get_and_check"} if a["do"] == "get_jobs" else a for a in actions if a["do"] != "check_jobs"]
+        if "full_ad" in chosen and "pack" in chosen:  # the same
+            actions = [a | {"do": "full_ad_and_pack"} if a["do"] == "full_ad" else a for a in actions if a["do"] != "pack"]
+        for a in actions:
+            try:
+                lines.append(act(a, req.text))
+            except (HTTPException, ValueError) as e:
+                lines.append(f"Not done: {getattr(e, 'detail', None) or e}")
+        show = next(([i for i in dict.fromkeys(a["jobs"]) if (j := store.get(i)) and j["status"] == "new"] for a in actions if a["do"] == "show"), None)
+        return {"reply": "\n".join(line for line in lines if line) or "I didn't understand that. Say it another way", "show": show or None}
+    except llm.Busy as e:
+        raise HTTPException(503, f"Claude's limit is reached or it's busy ({e}). Try again later") from None
+    except RuntimeError as e:
+        raise HTTPException(502, str(e)) from None
+    finally:
+        asking.release()
+
+
+def act(a, message):
+    """Do one action the AI chose, and say what was done. Everything is checked here again."""
+    do, text = a["do"], a["text"].strip()
+    jobs = [j for i in dict.fromkeys(a["jobs"]) if (j := store.get(i))]
+    if do in ("check", "full_ad", "full_ad_and_pack", "ask_ad", "pack", "applied", "skipped", "review", "note") and not jobs:
+        raise ValueError("which job? Open it, or give its number")
+    first = jobs[0] if jobs else None
+    names = ", ".join(f"{j['title']} ({j['company']})" for j in jobs[:5]) + (f" and {len(jobs) - 5} more" if len(jobs) > 5 else "")
+    if do == "show":
+        return f"Showing {len(jobs)} job{'' if len(jobs) == 1 else 's'}" if jobs else "No jobs match that"
+    if do == "get_jobs":
+        if at := daily.fetch_at():
+            raise ValueError(f"job sites are only checked once every {daily.MIN_HOURS} hours, so they don't block the app. Next in {(at - time.time()) / 3600:.1f} hours")
+        run_now()
+        return "Getting new jobs. This takes a few minutes."
+    if do == "get_and_check":
+        start("Get and check jobs", daily.run)
+        return "Getting new jobs, then checking the best ones. This takes a few minutes."
+    if do == "check_jobs":
+        if not store.waiting():
+            raise ValueError("no jobs are waiting to be checked")
+        judge_now()
+        return f"Checking {min(store.waiting(), daily.MAX_JUDGED)} of {store.waiting()} waiting jobs. This takes a few minutes."
+    if do == "stop":
+        if not runner.job["running"]:
+            raise ValueError("nothing is running")
+        stop()
+        return "Stopping."
+    if do in ("check", "full_ad", "full_ad_and_pack"):
+        if len(jobs) > 1:
+            raise ValueError("I can only check one job at a time")
+        check(first["id"], Check(full_text="" if do == "check" else message, pack=do == "full_ad_and_pack"))
+        return f"Checking {names}" + {"check": " again.", "full_ad": " with the full ad.", "full_ad_and_pack": " with the full ad, then writing the apply pack. It will show in the job."}[do]
+    if do == "ask_ad":
+        return chat.ask_ad(message, jobs[:3])
+    if do == "pack":
+        make_pack(first["id"], Pack(wish=text[:1000]))
+        return f"Writing the apply pack for {first['title']} ({first['company']}). It will show in the job."
+    if do in ("applied", "skipped", "review"):
+        for j in jobs:
+            decide(j["id"], Decision(status="new" if do == "review" else do))
+        return {"applied": "Marked as applied", "skipped": "Skipped", "review": "Moved to review"}[do] + f": {names}"
+    if do == "note":
+        if not text:
+            raise ValueError("what should I note?")
+        store.add_note(first["id"], text[:500])
+        return f'Noted for {names}: "{text[:500]}"'
+    if do == "forget":
+        found = [n for n in store.notes() if n["text"].strip() == text]
+        if not found:
+            raise ValueError("couldn't find that note")
+        store.change_note(found[0]["id"], "")
+        return f'Deleted the note "{text}"'
+    if do == "block":
+        if not 3 <= len(text) <= 100:
+            raise ValueError("a company name needs 3 to 100 letters")
+        return f"Blocked {text}. Jobs removed: {block_name(text)}"
+    if do == "unblock":
+        blocked = rules.settings()["excluded"]
+        if text.lower() not in [n.lower() for n in blocked]:
+            raise ValueError(f"{text} isn't blocked")
+        rules.save(excluded=[n for n in blocked if n.lower() != text.lower()])
+        return f"Unblocked {text}. Its removed jobs stay in Removed"
+    if do == "titles":
+        found = save_titles(text.split("\n"))
+        return f"Searching for: {', '.join(found) or 'the built-in junior developer jobs'}"
+    if do == "profile":
+        return chat.change_profile(a["old"], text)
+    if do == "schedule":
+        if text.lower() == "off":
+            set_schedule(ScheduleUpdate(enabled=False))
+            return "The schedule is off"
+        days, _, at = text.partition(" ")
+        if not days:
+            raise ValueError("which days and what time?")
+        set_schedule(ScheduleUpdate(enabled=True, days=days, time=at))
+        return f"The next run is {status()['next']} ({db.schedule()['timezone']})"
+    raise ValueError("unknown action")
 
 
 if not DEMO:

@@ -1,6 +1,7 @@
 """The daily run: collect ads, apply the rules, then have the AI judge the best ones."""
 import json
 import math
+import os
 import time
 
 import alerts
@@ -8,7 +9,7 @@ import judge
 import rules
 import sources
 import store
-from pipeline import db, keys, llm, runner
+from pipeline import db, llm
 from pipeline.runner import log, wait
 
 MIN_HOURS = 20   # between collections: Himalayas only refreshes daily, and it protects the Adzuna limit
@@ -17,7 +18,7 @@ MAX_JUDGED = 30  # ads per run, to protect your AI limit
 
 
 def run():
-    """The scheduled run. On the dashboard, these are two buttons."""
+    """The scheduled run. The owner can also ask for either half."""
     fetch()
     judge_waiting()
 
@@ -25,35 +26,14 @@ def run():
 def fetch():
     if fetch_at():
         return log(f"Not collecting: last done {db.hours_since('collect'):.0f} h ago, and {MIN_HOURS} h must pass", "warn")
-    choose_titles()
     db.set_event("collect")  # first, so a crash can't lead to collecting again too soon
     collect()
-
-
-def choose_titles():
-    """Before the first fetch, have the AI pick what to search for. After that, only the owner changes it."""
-    if rules.settings()["titles"] is not None:
-        return
-    try:
-        if not llm.ready():
-            raise RuntimeError("no AI is connected")
-        if titles := judge.titles():
-            rules.save(titles=titles)
-            log(f"Searching for: {', '.join(titles)}. Change these in Settings")
-    except (llm.Busy, RuntimeError) as e:
-        log(f"Using the built-in searches, for junior developer jobs: {e}", "warn")
 
 
 def fetch_at():
     """When ads may be collected again, as a timestamp. 0 = now."""
     last = db.event("collect")
     return last["time"] + MIN_HOURS * 3600 if last and db.hours_since("collect") < MIN_HOURS else 0
-
-
-def clash():
-    """True if the next scheduled run won't fetch: it comes too soon after the last fetch, or would after one made now."""
-    due = runner.next_run()
-    return bool(due) and due.timestamp() < (fetch_at() or time.time() + MIN_HOURS * 3600)
 
 
 def collect(net=None):
@@ -63,8 +43,8 @@ def collect(net=None):
              "Alert emails": alerts.emails, "Indeed": alerts.indeed}
     for name, fetch in steps.items():
         found[name] = []
-        if name == "Adzuna" and not (keys.get("ADZUNA_APP_ID") and keys.get("ADZUNA_APP_KEY")):
-            log("Skipping Adzuna: add your Adzuna keys in Settings", "warn")
+        if name == "Adzuna" and not (os.environ.get("ADZUNA_APP_ID") and os.environ.get("ADZUNA_APP_KEY")):
+            log("Skipping Adzuna: add your Adzuna keys to .env", "warn")
             continue
         if name in ("Alert emails", "Indeed") and not alerts.connected():
             log(f"Skipping {name}: log Claude in first (see README)", "warn")
@@ -146,22 +126,22 @@ def add_full(job, ad, reason):
 
 def judge_waiting():
     if not llm.ready():
-        log("Not judging: no AI is connected. Add one in Settings", "warn")
+        log("Not judging: Claude has no login. Add CLAUDE_CODE_OAUTH_TOKEN to .env", "warn")
         return
     before = dict(llm.used)
     try:
         judge_new()
     except llm.Busy as e:
-        log(f"{llm.name()}'s limit is reached or it's busy ({e}). The rest wait for the next run", "warn")
+        log(f"Claude's limit is reached or it's busy ({e}). The rest wait for the next run", "warn")
     finally:
         requests, read, written = (llm.used[k] - before[k] for k in ("requests", "read", "written"))
         if requests:
-            log(f"{llm.name()} used {read:,} tokens reading and {written:,} writing, in {requests} request(s)")
+            log(f"Claude used {read:,} tokens reading and {written:,} writing, in {requests} request(s)")
 
 
 def judge_new():
     jobs = store.to_judge(MAX_JUDGED)
-    log(f"{llm.name()} is judging {len(jobs)} job(s)" if jobs else "Nothing waiting to be judged")
+    log(f"Claude is judging {len(jobs)} job(s)" if jobs else "Nothing waiting to be judged")
     done = 0
     for i in range(0, len(jobs), judge.BATCH):
         wait(0)  # stops here if asked
@@ -201,28 +181,28 @@ def rescore():
 def check_again(job_id):
     """Judge one job again, with the owner's feedback and the full ad if they pasted it. The old answer stays if this fails."""
     if not llm.ready():
-        return log("Can't check it: no AI is connected. Add one in Settings", "error")
+        return log("Can't check it: Claude has no login. Add CLAUDE_CODE_OAUTH_TOKEN to .env", "error")
     job = store.get(job_id)
     try:
         answers, model = judge.judge([job])
         if job_id not in answers:
-            return log(f"{llm.name()} gave no answer for {job['title']}. Try again", "error")
+            return log(f"Claude gave no answer for {job['title']}. Try again", "error")
         save(job, answers[job_id], model)
         log(f"Checked {job['title']} ({job['company']}) again", "ok")
     except llm.Busy as e:
-        log(f"{llm.name()}'s limit is reached or it's busy ({e}). Try again later", "error")
+        log(f"Claude's limit is reached or it's busy ({e}). Try again later", "error")
 
 
-def write_message(job_id):
-    """Draft a message for one job, only when the owner asks. An older draft stays if this fails."""
+def make_pack(job_id, wish=""):
+    """Write what the owner needs to apply for one job, only when they ask. An older one stays if this fails."""
     if not llm.ready():
-        return log("Can't write it: no AI is connected. Add one in Settings", "error")
+        return log("Can't write it: Claude has no login. Add CLAUDE_CODE_OAUTH_TOKEN to .env", "error")
     job = store.get(job_id)
     try:
-        if text := judge.messages([job]).get(job_id):
-            store.update(job_id, message=text)
-            log(f"Wrote a message for {job['title']} ({job['company']})", "ok")
-        else:
-            log(f"The message for {job['title']} broke the rules, so it wasn't kept. Try again", "error")
+        found = judge.pack(job, wish, job["message"] or "")
+        if not found["letter"]:
+            return log(f"The letter for {job['title']} broke the rules, so it wasn't kept. Try again", "error")
+        store.update(job_id, message=found.pop("letter"), pack=json.dumps(found))
+        log(f"The apply pack for {job['title']} ({job['company']}) is ready", "ok")
     except llm.Busy as e:
-        log(f"{llm.name()}'s limit is reached or it's busy ({e}). Try again later", "error")
+        log(f"Claude's limit is reached or it's busy ({e}). Try again later", "error")

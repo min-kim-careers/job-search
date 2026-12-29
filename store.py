@@ -14,9 +14,9 @@ def init():
     db.run("""CREATE TABLE IF NOT EXISTS jobs (
         id INTEGER PRIMARY KEY, key TEXT UNIQUE, fp TEXT, source TEXT, title TEXT, company TEXT, place TEXT, kind TEXT, posted TEXT, pay TEXT,
         url TEXT, text TEXT, points INTEGER, why TEXT, warnings TEXT, status TEXT, reason TEXT, found_at REAL, decided_at REAL,
-        tries INTEGER DEFAULT 0, answer TEXT, label TEXT, fit REAL, verdict TEXT, message TEXT, model TEXT, prompt_version INTEGER, full_text TEXT, rank INTEGER)""")
+        tries INTEGER DEFAULT 0, answer TEXT, label TEXT, fit REAL, verdict TEXT, message TEXT, model TEXT, prompt_version INTEGER, full_text TEXT, rank INTEGER, pack TEXT)""")
     have = {c["name"] for c in db.run("PRAGMA table_info(jobs)")}
-    for name, kind in (("full_text", "TEXT"), ("rank", "INTEGER")):  # the whole ad, from the owner or another site. The order in the list
+    for name, kind in (("full_text", "TEXT"), ("rank", "INTEGER"), ("pack", "TEXT")):  # the whole ad, from the owner or another site. The order in the list. Resume points and form answers; the letter is in message
         if name not in have:
             db.run(f"ALTER TABLE jobs ADD COLUMN {name} {kind}")
     db.run("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, job_id INTEGER, text TEXT, time REAL)")  # the owner's feedback for the AI
@@ -107,7 +107,7 @@ def close_missing(listed, max_days=30):
 
 
 def _parsed(row):
-    return row | {k: json.loads(row[k]) if row.get(k) else None for k in ("why", "warnings", "answer") if k in row}
+    return row | {k: json.loads(row[k]) if row.get(k) else None for k in ("why", "warnings", "answer", "pack") if k in row}
 
 
 def listing(status):

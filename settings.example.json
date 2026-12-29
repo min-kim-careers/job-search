@@ -1,6 +1,6 @@
 {
  "can_work_in": {"AU": "Australia"},
- "titles": null,
+ "titles": [],
  "never_mention": [],
  "pay": {"tech": 0, "other": 0, "junior_up_to": 0, "senior_from": 0},
  "excluded": ["Example Recruiter"],

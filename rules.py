@@ -76,9 +76,9 @@ def norm(text):
 
 def settings():
     """can_work_in: {country code: name}, main one first. pay: yearly floors by kind of job, and what counts as junior or senior pay (0 = ignore).
-    titles: job titles to search for. [] = the built-in searches, None = not chosen yet, so the AI picks them before the first fetch.
+    titles: job titles to search for. [] = the built-in searches, for junior developer jobs.
     excluded: companies. seen: [company, title]. applied: {month: companies}, where "=Name" matches only that exact name. never_mention: words kept out of messages."""
-    defaults = {"can_work_in": {"AU": "Australia"}, "titles": None, "never_mention": [], "pay": {}, "excluded": [], "seen": [], "applied": {}}
+    defaults = {"can_work_in": {"AU": "Australia"}, "titles": [], "never_mention": [], "pay": {}, "excluded": [], "seen": [], "applied": {}}
     return defaults | (json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {})
 
 

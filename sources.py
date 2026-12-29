@@ -2,6 +2,7 @@
 Rate limits come first: one request at a time, a pause after each, and a source is left alone once it says to slow down."""
 import html
 import json
+import os
 import re
 import time
 import urllib.error
@@ -9,7 +10,6 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from pipeline import keys
 from rules import DROP, TECH, norm
 
 MAX_ADZUNA_CALLS = 70
@@ -68,11 +68,6 @@ def day(unix):
     return str(datetime.fromtimestamp(unix, timezone.utc).date())
 
 
-def check_adzuna(app_id, app_key):
-    """One small request, to test keys before they are saved."""
-    Net(time.sleep).get("https://api.adzuna.com/v1/api/jobs/au/search/1?" + urllib.parse.urlencode({"app_id": app_id, "app_key": app_key, "results_per_page": 1}), 0)
-
-
 def adzuna_searches(titles=()):
     """(field, words, city, extra setting) for each search. titles: the owner's. Without any, these are for a junior developer."""
     it, title = ("category", "it-jobs"), "title_only"
@@ -99,7 +94,7 @@ def adzuna(net, days, out, log, titles=()):
             if net.calls - first >= MAX_ADZUNA_CALLS:
                 log(f"Adzuna: stopped at {MAX_ADZUNA_CALLS} requests, the limit for one run", "warn")
                 return False
-            params = {"app_id": keys.get("ADZUNA_APP_ID"), "app_key": keys.get("ADZUNA_APP_KEY"), field: words,
+            params = {"app_id": os.environ.get("ADZUNA_APP_ID"), "app_key": os.environ.get("ADZUNA_APP_KEY"), field: words,
                       "max_days_old": days, "results_per_page": 50, "sort_by": "date"}
             if extra:
                 params[extra[0]] = extra[1]
