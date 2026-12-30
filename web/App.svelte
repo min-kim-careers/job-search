@@ -9,7 +9,9 @@
   const MARKS = { met: ["✓", "text-success"], partly: ["~", "text-warning"], missing: ["✗", "text-destructive"] }
   const VERDICTS = { apply: ["Apply", "bg-success/15 text-success"], maybe: ["Maybe", "bg-warning/15 text-warning"], open: ["Needs full ad", "bg-primary/15 text-link"], skip: ["Poor match", "bg-muted text-muted-foreground"] }
   // where jobs are fetched from: the name saved with each job, and the one shown
-  const SOURCES = { "Company site": "Company sites", Himalayas: "Himalayas", Adzuna: "Adzuna", "SEEK email": "SEEK", "LinkedIn email": "LinkedIn", Indeed: "Indeed" }
+  const SOURCES = { "Company site": "Company sites", Himalayas: "Himalayas", Adzuna: "Adzuna", "SEEK email": "SEEK", "LinkedIn email": "LinkedIn", Indeed: "Indeed", Pasted: "Added by you" }
+  const OUTCOMES = { interview: "Interview", offer: "Offer", rejected: "Rejected" }
+  const OLD = 21 // days: the job may be filled
   const muted = "text-muted-foreground"
   const wide = new MediaQuery("min-width: 768px") // the list and the job side by side, or one at a time on a phone
 
@@ -25,20 +27,23 @@
   let said = $state([]) // what you asked and what the app answered: { you, app }
   let typed = $state("")
   let asking = $state(false)
-  // ready-made starts for a message. Each is a tag inside the box. say: what Claude is told before your words. ad: the box is for the full ad
+  // ready-made starts for a message. Each is a tag inside the box. ad: the box is for a full ad
   const PRESETS = {
-    titles: { tag: "Search for", hint: "junior developer, web developer", say: "Search for these jobs from now on: " },
-    profile: { tag: "Update profile", hint: "I'm OK with on-call work now", say: "Change my profile: " },
-    schedule: { tag: "Schedule", hint: "weekdays at 7am, or off", say: "Schedule for getting and checking new jobs: " },
-    block: { tag: "Block", hint: "company name", say: "Block this company: " },
-    feedback: { tag: "Feedback", hint: "too much support work", say: "Save this feedback on this job as a note: " },
+    titles: { tag: "Search for", hint: "junior developer, web developer" },
+    profile: { tag: "Update profile", hint: "I'm OK with on-call work now" },
+    schedule: { tag: "Schedule", hint: "weekdays at 7am, or off" },
+    block: { tag: "Block", hint: "company name" },
+    feedback: { tag: "Feedback", hint: "too much support work" },
     check: { tag: "Full ad", hint: "paste the full ad", ad: true, send: "Check" },
     pack: { tag: "Apply pack", hint: "paste the full ad", ad: true, send: "Make pack" },
+    add: { tag: "Add a job", hint: "paste the whole ad, from any site", ad: true, send: "Add" },
+    contact: { tag: "Message to", hint: "Sam, we worked together", send: "Write" },
   }
   let preset = $state("") // the first tag in the box
   let value = $state("") // the second one, like a company's name
   const chosen = $derived(PRESETS[preset])
   let box = $state()
+  let opening = null // job to open once its tab has loaded
   const cutOff = $derived(!!job && !job.full_text && (job.source === "Adzuna" || job.source.endsWith(" email"))) // only part of the ad is known
   let copied = $state("") // which part was just copied
 
@@ -70,10 +75,15 @@
 
   async function poll() {
     try {
-      const was = status.running, counts = JSON.stringify(status.counts)
-      status = await api("/status")
+      const now = await api("/status")
+      const was = status.running, counts = JSON.stringify(status.counts) // read now, as another check may have come back first
+      status = now
       if (status.running || was || JSON.stringify(status.counts) !== counts) await load() // the assistant may have changed something
-      if (was && !status.running && said.length) said.push({ you: "", app: status.problem || "Finished." })
+      if (was && !status.running && said.length) said.push({ you: "", app: status.result?.text || status.problem || "Finished." })
+      if (was && !status.running && status.result?.job) {
+        if (tab === "new") pick(status.result.job)
+        else [opening, tab] = [status.result.job, "new"]
+      }
       if (was && !status.running && openId) {
         const id = openId, found = await api(`/jobs/${id}`)
         if (id === openId) job = found
@@ -91,7 +101,8 @@
   })
   $effect(() => {
     const name = tab
-    openId = null
+    openId = opening
+    opening = null
     attempt(() => load(name))
   })
   $effect(() => {
@@ -119,11 +130,11 @@
   const decide = (to) =>
     attempt(async () => {
       if (!job || job.id !== openId) return
-      const { id, title } = job
+      const { id, title, decided_at: at0 } = job
       const at = visible.findIndex((j) => j.id === id)
       const next = visible[at + 1] ?? visible[at - 1]
       await api(`/jobs/${id}`, "POST", { status: to })
-      undo = { id, was: tab, title, text: { applied: "Marked as applied", skipped: "Skipped", new: "Moved to review" }[to] }
+      undo = { id, was: tab, at: at0, title, text: { applied: "Marked as applied", skipped: "Skipped", new: "Moved to review" }[to] }
       jobs = jobs.filter((j) => j.id !== id)
       if (openId === id) next ? pick(next.id) : (openId = null)
       status = await api("/status")
@@ -131,8 +142,8 @@
 
   const takeBack = () =>
     attempt(async () => {
-      const { id, was } = undo
-      await api(`/jobs/${id}`, "POST", { status: ["applied", "skipped"].includes(was) ? was : "new" })
+      const { id, was, at } = undo
+      await api(`/jobs/${id}`, "POST", ["applied", "skipped"].includes(was) ? { status: was, at } : { status: "new" })
       undo = null
       await load()
       status = await api("/status")
@@ -143,10 +154,30 @@
   const run = (name, path, body) =>
     attempt(async () => {
       await api(path, "POST", body)
+      status.running = true // so even a very quick one is reported when it ends
       said = [...said, { you: name, app: "Started. This can take a few minutes." }]
-      if (chosen?.ad) use("")
+      if (preset) use("")
       await poll()
     })
+  // what came of an application. Pressing the same one again clears it
+  const mark = (what) =>
+    attempt(async () => {
+      const id = openId
+      await api(`/jobs/${id}/outcome`, "POST", { what: what === job.outcome ? "" : what })
+      const found = await api(`/jobs/${id}`)
+      if (id === openId) job = found
+      await load()
+      status = await api("/status")
+    })
+  // a whole ad pasted anywhere on the page goes to the right place: the open job if it's that one, or a new job
+  function onpaste(e) {
+    const text = e.clipboardData?.getData("text/plain") ?? ""
+    if (text.length < 600 || preset || status.demo || (e.target !== box && /INPUT|TEXTAREA/.test(e.target.tagName))) return
+    e.preventDefault()
+    const words = (job?.title.toLowerCase().match(/\w{3,}/g) ?? []), found = text.toLowerCase()
+    use(job && tab === "new" && words.filter((w) => found.includes(w)).length >= words.length * 0.6 ? "check" : "add")
+    typed = text.slice(0, 30000)
+  }
   // put a tag in the box, or "" to empty it
   function use(name, given = "") {
     preset = name
@@ -178,14 +209,16 @@
   async function ask() {
     const words = [value, typed.trim()].filter(Boolean).join(" ")
     if (!words || asking) return
+    if (preset === "add") return run(chosen.tag, "/jobs", { text: words })
+    if (preset === "contact") return run(`Message to ${words}`, `/jobs/${openId}/contact`, { who: words })
     if (chosen?.ad) return run(chosen.tag, `/jobs/${openId}/check`, { full_text: words, pack: preset === "pack" })
-    const text = (chosen?.say ?? "") + words
+    const text = words, tag = ["add", "contact"].includes(preset) ? "" : preset
     asking = true
     use("")
     const history = said.filter((s) => s.you && s.app).slice(-4)
-    said = [...said, { you: text, app: "" }] // shows exactly what Claude was told
+    said = [...said, { you: tag ? `${PRESETS[tag].tag}: ${text}` : text, app: "" }]
     try {
-      const answer = await api("/ask", "POST", { text, job: openId, history })
+      const answer = await api("/ask", "POST", { text, tag, job: openId, history })
       said.at(-1).app = answer.reply
       if (answer.show) {
         tab = "new"
@@ -245,7 +278,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onkey} />
+<svelte:window onkeydown={onkey} {onpaste} />
 
 {#snippet badge(j)}
   {#if j.verdict}
@@ -294,13 +327,21 @@
         <span class={muted}>{visible.length === jobs.length ? "" : `${visible.length} of `}{jobs.length} jobs</span>
         {#if shown}<Button variant="outline" size="sm" onclick={() => (shown = null)}>Show all</Button>{/if}
       </div>
+      {#if status.tally && (tab === "new" || tab === "applied")}
+        {@const t = status.tally}
+        <div class="mb-2 flex items-center justify-between gap-2 text-sm">
+          <span class={t.week >= t.goal ? "text-success" : muted}>{t.week} of {t.goal} applications in the last 7 days{t.interviews ? ` · ${t.interviews} interview${t.interviews === 1 ? "" : "s"}` : ""}{t.offers ? ` · ${t.offers} offer${t.offers === 1 ? "" : "s"}` : ""}</span>
+          {#if t.due && tab === "new"}<Button variant="outline" size="sm" onclick={() => ((tab = "applied"), (shown = null))}>Follow up {t.due}</Button>{/if}
+        </div>
+      {/if}
       <ul class="min-h-0 flex-1 divide-y overflow-auto rounded-xl border bg-card">
         {#each visible as j (j.id)}
           <li id="job-{j.id}">
             <button class="w-full px-3 py-2 text-left border-l-3 hover:bg-accent/50 {j.id === openId ? "border-primary bg-accent" : "border-transparent"}" onclick={() => pick(j.id)}>
               <span class="flex items-start justify-between gap-2"><span class="min-w-0 font-medium break-words">{j.title}</span>{@render badge(j)}</span>
               <span class="block truncate text-sm {muted}">{[j.company, j.place].filter(Boolean).join(" · ")}</span>
-              <span class="block text-sm {muted}">{[showPay(j.pay), j.posted && ago(j.posted), SOURCES[j.source]].filter(Boolean).join(" · ")}</span>
+              {#if j.progress}<span class="block text-sm {j.progress.due ? 'text-warning' : j.outcome && j.outcome !== 'rejected' ? 'text-success' : muted}">{j.progress.text}</span>
+              {:else}<span class="block text-sm {muted}">{[showPay(j.pay), j.posted && (tab === "new" && daysSince(j.posted) > OLD ? `${ago(j.posted)}, may be filled` : ago(j.posted)), SOURCES[j.source]].filter(Boolean).join(" · ")}</span>{/if}
               {#if j.reason}<span class="block text-sm text-warning">{j.reason}</span>
               {:else if j.warnings[0]?.startsWith("you applied")}<span class="block text-sm text-warning">{j.warnings[0]}</span>{/if}
             </button>
@@ -329,9 +370,24 @@
             <Button variant="outline" onclick={() => decide("new")}>Move to review</Button>
           {/if}
         </div>
+        {#if job.status === "applied" && job.progress}
+          <div class="mb-3 space-y-2 rounded-lg bg-background p-3 text-sm">
+            {#if !job.outcome}<p class={job.progress.due ? "text-warning" : ""}>{job.progress.text}</p>{/if}
+            <div class="flex flex-wrap items-center gap-2">
+              {#each Object.entries(OUTCOMES) as [name, label]}<Button variant={job.outcome === name ? "default" : "outline"} size="sm" aria-pressed={job.outcome === name} onclick={() => mark(name)}>{label}</Button>{/each}
+              {#if !job.outcome && !job.followed_at}<Button variant="outline" size="sm" onclick={() => mark("followed")}>I followed up</Button>{/if}
+            </div>
+            {#if job.progress.due}
+              {@render part("Follow-up message", job.follow_up)}
+              <p class="whitespace-pre-wrap">{job.follow_up}</p>
+            {/if}
+          </div>
+        {/if}
         <div class="mb-3 flex flex-wrap items-center gap-2 text-sm">
           {#if cutOff}<Button variant="secondary" size="sm" disabled={status.running || status.demo} onclick={() => use("check")}>Paste full ad</Button>
           {:else}<Button variant="secondary" size="sm" disabled={status.running || status.demo} onclick={() => run("Check this job again", `/jobs/${openId}/check`, {})}>Check again</Button>{/if}
+          {#if tab === "new" || tab === "applied"}<Button variant="secondary" size="sm" disabled={status.running || status.demo} onclick={() => use("contact")}>Message someone</Button>{/if}
+          {#if tab === "applied"}<Button variant="secondary" size="sm" disabled={status.running || status.demo} onclick={() => run("Interview practice", `/jobs/${openId}/prep`)}>Interview practice</Button>{/if}
           <Button variant="secondary" size="sm" disabled={status.demo} onclick={() => use("feedback")}>Give feedback</Button>
           {#if !job.company.includes("not named")}<Button variant="secondary" size="sm" disabled={status.demo} onclick={() => use("block", job.company)}>Block company</Button>{/if}
         </div>
@@ -367,6 +423,23 @@
               </dl>
             {/if}
             <p class={muted}>Check every line before you send it.</p>
+          </div>
+        {/if}
+        {#if job.contact}
+          <div class="mt-3 space-y-3 rounded-lg border p-3 text-sm">
+            {@render part("Message", job.contact)}
+            <p class="whitespace-pre-wrap">{job.contact}</p>
+            <p class={muted}>Check every line before you send it.</p>
+          </div>
+        {/if}
+        {#if job.prep}
+          <div class="mt-3 space-y-3 rounded-lg border p-3 text-sm">
+            <h3 class="font-medium">Interview practice</h3>
+            <!-- answers stay hidden, so you can try first -->
+            {#each job.prep.questions as p}
+              <details><summary class="cursor-pointer">{p.question}</summary><p class="mt-1 pl-4 {p.say ? muted : 'text-warning'}" title={p.proof && `From: ${p.proof}`}>{p.say || "Nothing in your resume covers this. Say so, then name the closest thing you've done."}</p></details>
+            {/each}
+            {#if job.prep.ask.length}<p class="font-medium">Ask them</p><ul class="list-disc space-y-1 pl-5">{#each job.prep.ask as text}<li>{text}</li>{/each}</ul>{/if}
           </div>
         {/if}
         {#if job.notes.length}
@@ -418,9 +491,12 @@
         <Button variant="ghost" size="sm" class="absolute top-1 right-1" aria-label="Clear" disabled={asking} onclick={() => (said = [])}>✕</Button>
       </div>
     {/if}
-    {#if chosen?.ad}<p class="mb-2 {muted}">Press Open ad, copy the whole ad and paste it here{preset === "pack" ? " to get your letter, resume points and form answers" : " for a proper check"}.</p>
+    {#if preset === "add"}<p class="mb-2 {muted}">Copy a whole ad from any job site and paste it here.</p>
+    {:else if preset === "contact"}<p class="mb-2 {muted}">Who is it, and how do you know them? You send it yourself.</p>
+    {:else if chosen?.ad}<p class="mb-2 {muted}">Press Open ad, copy the whole ad and paste it here{preset === "pack" ? " to get your letter, resume points and form answers" : " for a proper check"}.</p>
     {:else if !openId && !status.demo}
       <div class="mb-2 flex flex-wrap items-center gap-1.5">
+        <Button variant="secondary" size="sm" onclick={() => use("add")}>Add a job</Button>
         <Button variant="secondary" size="sm" onclick={() => use("titles")}>Change job titles</Button>
         <Button variant="secondary" size="sm" onclick={() => use("profile")}>Update my profile</Button>
         <Button variant="secondary" size="sm" onclick={() => use("schedule")}>Schedule</Button>

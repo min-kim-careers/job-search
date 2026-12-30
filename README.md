@@ -18,7 +18,10 @@ It runs on a Debian mini PC. The first live run took under 7 minutes and found 2
   > AI marks each requirement: met, partly met or missing
   > code turns the marks into Good, Fair or Long shot
   > dashboard: apply or skip
+  > after applying: when to follow up, and what came of it
 ```
+
+I can also paste an ad from any site. For a job I choose, the app drafts a message to someone who could help, or interview practice from my resume.
 
 Every removed job stays visible with the rule that removed it, and one click brings it back.
 
@@ -51,7 +54,7 @@ Every removed job stays visible with the rule that removed it, and one click bri
 
 ## How it was built
 
-The design decisions are mine, and the code was written with Claude. [`AGENTS.md`](AGENTS.md) has the rules an AI assistant must follow when it works on this project. There are 64 offline tests, which contact no job site and no AI.
+The design decisions are mine, and the code was written with Claude. [`AGENTS.md`](AGENTS.md) has the rules an AI assistant must follow when it works on this project. There are 72 offline tests, which contact no job site and no AI.
 
 ## Limits
 

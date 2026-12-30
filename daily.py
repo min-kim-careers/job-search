@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import re
 import time
 
 import alerts
@@ -193,16 +194,57 @@ def check_again(job_id):
         log(f"Claude's limit is reached or it's busy ({e}). Try again later", "error")
 
 
-def make_pack(job_id, wish=""):
-    """Write what the owner needs to apply for one job, only when they ask. An older one stays if this fails."""
+def add_pasted(text):
+    """Save a job from an ad the owner pasted in, from any site -> (job id, what was done). Nothing is fetched, and the rules never remove it: the owner chose it."""
+    title, company, place = judge.details(text)
+    if not rules.norm(title):
+        raise ValueError("couldn't find a job title in that. Start with the title, then the company")
+    link = re.search(r"^\s*(https?://\S+)\s*$", text, re.M)
+    remote = bool(re.search(r"\bremote\b|work from home", f"{title} {place}", re.I))
+    town = next((t for t in ("Sydney", "Melbourne") if t in place), "Remote" if remote else "Australia")
+    ad = dict(source="Pasted", title=title, company=company, place=town, remote=remote, posted=time.strftime("%Y-%m-%d"), pay=rules.stated_pay(text), top=0, text=text, url=link[1] if link else "")
+    if saved := db.run("SELECT id, status, full_text FROM jobs WHERE key = ?", (store.key(ad),)):
+        job = saved[0]
+        if job["status"] in ("applied", "skipped"):
+            raise ValueError(f"job {job['id']} is the same one, and you already {job['status']} {'to' if job['status'] == 'applied' else ''} it".replace("  ", " "))
+        store.update(job["id"], full_text=text, status="new", reason="", decided_at=None, pay=ad["pay"] or store.get(job["id"])["pay"])
+        return job["id"], "It was already in your list, so this is now its full ad"
+    mine = rules.settings()
+    for month, names in store.applied_companies().items():
+        mine["applied"].setdefault(month, []).extend(names)
+    ad |= {"fp": store.fingerprint(ad), "kind": rules.kind(ad), "warnings": rules.warnings(ad, mine)}
+    ad["points"], ad["why"] = rules.score(ad, mine)
+    store.add(ad)
+    job_id = store.find(store.key(ad))
+    store.update(job_id, full_text=text)
+    return job_id, "Added"
+
+
+def write(job_id, what, make):
+    """Have the AI write something for one job, only when the owner asks. An older one stays if this fails. make(job) -> the columns to save, or None if it broke the rules."""
     if not llm.ready():
         return log("Can't write it: Claude has no login. Add CLAUDE_CODE_OAUTH_TOKEN to .env", "error")
     job = store.get(job_id)
     try:
-        found = judge.pack(job, wish, job["message"] or "")
-        if not found["letter"]:
-            return log(f"The letter for {job['title']} broke the rules, so it wasn't kept. Try again", "error")
-        store.update(job_id, message=found.pop("letter"), pack=json.dumps(found))
-        log(f"The apply pack for {job['title']} ({job['company']}) is ready", "ok")
+        if not (found := make(job)):
+            return log(f"The {what} for {job['title']} broke the rules, so it wasn't kept. Try again", "error")
+        store.update(job_id, **found)
+        log(f"The {what} for {job['title']} ({job['company']}) is ready", "ok")
     except llm.Busy as e:
         log(f"Claude's limit is reached or it's busy ({e}). Try again later", "error")
+
+
+def make_contact(job_id, who):
+    write(job_id, "message", lambda job: (text := judge.contact(job, who)) and {"contact": text})
+
+
+def make_prep(job_id):
+    write(job_id, "interview practice", lambda job: (found := judge.prep(job))["questions"] and {"prep": json.dumps(found)})
+
+
+def make_pack(job_id, wish=""):
+    """What the owner needs to apply for one job: the letter, resume points and form answers."""
+    def make(job):
+        found = judge.pack(job, wish, job["message"] or "")
+        return found["letter"] and {"message": found.pop("letter"), "pack": json.dumps(found)}
+    write(job_id, "apply pack", make)

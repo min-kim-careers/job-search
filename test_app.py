@@ -12,7 +12,7 @@ import time
 import unittest
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -108,7 +108,15 @@ PACK = {"letter": "Hi, I'm applying for this role. I've used Python and React in
         "answers": [{"question": "Work rights", "answer": "Yes, I can work in Australia."}]}
 
 
+PREP = {"questions": [{"question": "Tell me about something you built with Python.", "say": "I built REST APIs in Python and React at work.", "proof": "Used at work: Python, React, REST APIs."},
+                      {"question": "How have you used AWS?", "say": "", "proof": ""}], "ask": ["What would I work on in the first month?"]}
+
+
 def fake_ask(prompt, text, schema):
+    if schema is judge.CONTACT_SCHEMA:
+        return {"message": "Hi Sam, I'm applying for this role — what is the team like?"}, "test"
+    if schema is judge.PREP_SCHEMA:
+        return json.loads(json.dumps(PREP)), "test"
     titles = {int(i): title for i, title in re.findall(r"<ad id=(\d+)>\nTitle: (.*)", text)}
     ids = list(titles)
     if schema is judge.PACK_SCHEMA:
@@ -637,6 +645,88 @@ class Judging(Base):
         self.assertEqual(judge.tidy("word " * 201, []), "")
 
 
+class Applications(Base):
+    """What happens after applying, and jobs the owner adds."""
+    PASTED = "Junior Web Developer\nPaperbark Digital\nSydney NSW\nhttps://example.com/ad/9\n" + LONG * 3
+
+    def applied(self, days, title="Junior Developer", **changes):
+        store.add(ad(title, title) | {"fp": title, "kind": "tech", "points": 1}, "applied")
+        job_id = store.find(store.key(ad(title, title)))
+        store.update(job_id, decided_at=NOW - days * 86400, **changes)
+        return job_id
+
+    def test_when_to_follow_up(self):
+        for days, changes, text, due in [(0, {}, "Applied today", False), (6, {}, "Applied 6 days ago", False), (7.1, {}, "Applied 7 days ago. Follow up now", True), (21.5, {}, "Applied 21 days ago. Follow up now", True),
+                                         (22.1, {}, "Applied 22 days ago", False), (31, {}, "No reply in 31 days. Treat it as a no", False), (9, {"followed_at": NOW - 86400}, "Followed up yesterday", False),
+                                         (31, {"outcome": "interview"}, "Interview", False), (9, {"outcome": "rejected"}, "Rejected", False)]:
+            with self.subTest(text):
+                job = {"decided_at": NOW - days * 86400, "followed_at": None, "outcome": None} | changes
+                self.assertEqual([store.progress(job, NOW)[k] for k in ("text", "due")], [text, due])
+
+    def test_outcomes_are_counted(self):
+        first, second = self.applied(9), self.applied(2, "Tester")
+        self.assertEqual(store.tally(NOW), {"applied": 2, "week": 1, "goal": store.GOAL, "interviews": 0, "offers": 0, "due": 1})
+        self.assertIn("Junior Developer role at Junior Developer on", store.get(first)["follow_up"])
+        for what in ("interview", "rejected"):  # an interview still counts after a no
+            store.mark(first, what)
+        self.assertEqual([store.tally(NOW)[k] for k in ("interviews", "due")], [1, 0])
+        self.assertEqual([j["id"] for j in store.listing("applied")], [second, first])
+        store.mark(first, "")
+        self.assertEqual([store.tally(NOW)[k] for k in ("interviews", "due")], [0, 1])
+        store.mark(first, "followed")
+        self.assertEqual(store.tally(NOW)["due"], 0)
+
+    def test_newer_ads_come_first(self):
+        old, new = ((datetime.now() - timedelta(days=n)).strftime("%Y-%m-%d") for n in (12, 1))
+        for title, posted, points in (("Old Developer", old, 2), ("New Developer", new, 1)):
+            store.add(ad(title, title, posted=posted) | {"fp": title, "kind": "tech", "points": points})
+        self.assertEqual([j["title"] for j in store.to_judge(9)], ["New Developer", "Old Developer"])
+        db.run("UPDATE jobs SET verdict = 'maybe', rank = points * 5 + 50")
+        self.assertEqual([j["title"] for j in store.listing("new")], ["New Developer", "Old Developer"])
+        db.run("UPDATE jobs SET rank = 90 WHERE title = 'Old Developer'")  # a much better match still wins
+        self.assertEqual(store.listing("new")[0]["title"], "Old Developer")
+        self.assertEqual([store.age({"posted": p}) for p in ("", None, "soon", "2999-01-01")], [0, 0, 0, 0])
+
+    def test_adding_a_pasted_ad(self):
+        found = {"title": "Junior Web Developer", "company": "Paperbark Digital", "place": "Sydney NSW"}
+        def add(answer=found, text=self.PASTED):
+            with patch.object(llm, "ask", side_effect=answer) if isinstance(answer, Exception) else patch.object(llm, "ask", lambda *a: (answer, "test")):
+                return daily.add_pasted(text)
+        job_id, done = add()
+        job = store.get(job_id)
+        self.assertEqual([job[k] for k in ("title", "company", "place", "url", "source", "status", "full_text")], ["Junior Web Developer", "Paperbark Digital", "Sydney", "https://example.com/ad/9", "Pasted", "new", self.PASTED])
+        self.assertEqual(add()[0], job_id)  # the same job, not a second one
+        store.update(job_id, status="applied", decided_at=NOW)
+        with self.assertRaisesRegex(ValueError, "already applied to it"):
+            add()
+        db.run("DELETE FROM jobs")
+        for answer in (llm.Busy("limit"), RuntimeError("down"), {"title": "Chief Wizard", "company": "Made Up", "place": "Mars"}):  # no AI, or it made something up
+            with self.subTest(str(answer)):
+                job = store.get(add(answer)[0])
+                self.assertEqual(job["title"], "Junior Web Developer")
+                self.assertIn(job["company"], ("Paperbark Digital", "(not named)"))
+
+    def test_messages_and_practice_only_say_what_is_known(self):
+        job = ad() | {"id": 1}
+        def made(what, answer, *more):
+            with patch.object(llm, "ask", lambda *a: (answer, "test")):
+                return what(job, *more)
+        self.assertEqual(made(judge.contact, {"message": "Hi Sam — I built APIs."}, "Sam"), "Hi Sam, I built APIs.")
+        for message in ("Hi Sam, I led 40 people.", "Hi Sam, I live in Secretville."):
+            self.assertEqual(made(judge.contact, {"message": message}, "Sam"), "")
+        good = PREP["questions"][0]
+        for changes in ({"proof": "Led a large team"}, {"proof": ""}, {"say": "I used Python and Docker."}, {"say": "I built 12 APIs."}):
+            with self.subTest(changes):
+                self.assertEqual(made(judge.prep, {"questions": [good | changes], "ask": []})["questions"], [{"question": good["question"], "say": "", "proof": ""}])
+        self.assertEqual(made(judge.prep, PREP), PREP)
+        store.add(ad() | {"fp": "x", "kind": "tech", "points": 1})
+        job_id = store.find(store.key(ad()))
+        daily.make_contact(job_id, "Sam")
+        daily.make_prep(job_id)
+        self.assertTrue(store.get(job_id)["contact"].startswith("Hi Sam"))
+        self.assertEqual(store.get(job_id)["prep"], PREP)
+
+
 class Asking(Base):
     """The box at the bottom of the dashboard."""
     def setUp(self):
@@ -705,6 +795,37 @@ class Asking(Base):
             self.assertTrue(store.get(1)["message"].startswith("Hi,"))
             self.assertEqual(len(store.get(1)["pack"]["answers"]), 1)
             self.assertIn("Writing the apply pack", self.say("shorter", ("pack", [1], "", "make it shorter")))
+
+    def test_tags_work_without_ai(self):
+        def tagged(tag, text, ready=False):
+            with patch.object(llm, "ready", lambda: ready), patch.object(llm, "ask", side_effect=AssertionError("AI was used")):
+                return self.app.ask(self.app.Message(text=text, job=1, tag=tag))["reply"]
+        self.assertEqual(tagged("block", "Dodgy", True), "Blocked Dodgy. Jobs removed: 1")
+        self.assertIn("Noted", tagged("feedback", "too much support", True))
+        self.assertEqual(tagged("titles", "web developer, tester", True), "Searching for: web developer, tester")
+        self.assertIn("The next run is", tagged("schedule", "weekdays at 7am", True))
+        self.assertIn("Added to your profile", tagged("profile", "No night shifts"))
+        with self.assertRaisesRegex(self.app.HTTPException, "buttons and Search still work"):
+            tagged("", "hello")
+        for text, expected in [("weekdays at 7am", "01234 07:00"), ("mon, wed and fri 6:30 pm", "024 18:30"), ("12am daily", "0123456 00:00"), ("Tuesdays 05:00", "1 05:00"), ("turn it off", "off"),
+                               ("7am", ""), ("mon to thu 7am", ""), ("daily at 7", ""), ("sun 25:00", ""), ("every day except sunday 7am", ""), ("daily 7am or 8am", "")]:
+            with self.subTest(text):
+                self.assertEqual(chat.schedule_words(text), expected)
+
+    def test_outcomes_and_new_ads_from_the_box(self):
+        self.assertIn("Interview: Junior Developer", self.say("New Co want to talk", ("interview", [1], "", "")))
+        self.assertEqual([store.get(1)[k] for k in ("status", "outcome")], ["applied", "interview"])
+        self.say("hello", reply="Hi")
+        self.assertIn("Jobs applied to", self.sent[-1][1])
+        with patch.object(runner, "start", return_value=True) as start:
+            self.assertIn("Adding that job", self.say(Applications.PASTED, ("full_ad", [], "", "")))
+        self.assertEqual(start.call_count, 1)
+        self.assertIn("paste the whole ad", self.say("add a job", ("full_ad", [], "", "")))
+
+    def test_undo_keeps_the_day_you_applied(self):
+        for status, at in (("applied", None), ("new", None), ("applied", NOW - 9 * 86400)):
+            self.app.decide(1, self.app.Decision(status=status, at=at))
+        self.assertTrue(store.get(1)["progress"]["due"])
 
     def test_an_ad_cannot_choose_actions(self):
         self.assertEqual(self.say("does this suit me?", ("ask_ad", [1], "", "")), "from the ad")
@@ -817,6 +938,10 @@ def demo_ask(prompt, text, schema):
     found = [(int(i), title) for i, title in re.findall(r"<ad id=(\d+)>\nTitle: (.*)", text)]
     if schema is judge.PACK_SCHEMA:
         return PACK | {"letter": f"Hi, I'm applying for the {found[0][1]} role. In my last job I built features in Python and React for a booking system used every day. I haven't worked in this industry before."}, "demo"
+    if schema is judge.CONTACT_SCHEMA:
+        return {"message": f"Hi Sam, I saw the {found[0][1]} role at your work. In my last job I built features in Python and React for a booking system used every day. What is the team like to work with?"}, "demo"
+    if schema is judge.PREP_SCHEMA:
+        return PREP, "demo"
     known = {a[0]: a[5:] for a in DEMO_ADS} | {"Junior Backend Engineer": ("Python:met Docker:met Linux:met", "Build and run Python services in Docker with a remote team.", (5, 4, 5, 5, 4), {})}
     out = []
     for i, title in found:
@@ -866,6 +991,13 @@ def demo():
         daily.judge_waiting()
         for j in db.run("SELECT id FROM jobs WHERE verdict = 'apply'"):
             daily.make_pack(j["id"])
+        for title, days, what in (("Support Engineer", 9, ""), ("Junior Backend Engineer", 12, "interview"), ("Data Analyst", 2, "")):  # applications, to show what comes after
+            job_id = db.run("SELECT id FROM jobs WHERE title = ?", (title,))[0]["id"]
+            store.update(job_id, status="applied", decided_at=NOW - days * 86400)
+            if what:
+                store.mark(job_id, what)
+                daily.make_prep(job_id)
+                daily.make_contact(job_id, "Sam, we worked together")
     print("Made data/demo.db:", store.counts())
 
 
