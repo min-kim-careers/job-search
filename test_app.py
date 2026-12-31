@@ -351,11 +351,13 @@ class Collecting(Base):
         right = lambda text, job=job_id: app.clean(app.Copied(text=text, job=job))["right"]
         self.assertEqual([right("Python Developer (Junior)\n" + LONG), right("Site search\nEnglish\nNo jobs found"), right("Site search", None)], [True, False, True])
 
-    def test_copied_ads_are_not_full_ads(self):
-        """A site that copies ads adds its own filler, so what it says it needs proves nothing."""
+    def test_copied_ads(self):
+        """What a site that copies ads adds is taken out, and the ad is matched like any other."""
+        added = "Job information Junior Developer from the Company X, this latest Junior Developer job vacancy is located in the city Sydney. This is open.\n"
+        cleaned = sources.clean_ad(added + LONG + "\nMore Information\nSalary A$6,500 - A$11,500 / month\nDegree: Bachelor Degree")
+        self.assertFalse(rules.COPIED.search(cleaned) or "Degree: Bachelor" in cleaned or "6,500" in cleaned)
         job = {"title": "Hybrid", "place": "Sydney", "source": "Adzuna", "full_text": "This latest Junior Developer job vacancy is located in the city Sydney. " + LONG}
-        self.assertEqual(judge.verdict(answer(1), job)[2], "open")
-        self.assertEqual(judge.verdict(answer(1), job | {"full_text": LONG})[2], "apply")
+        self.assertEqual(judge.verdict(answer(1), job)[2], "apply")
 
     def test_progress(self):
         """The bar only moves forward, and starts again with the next job."""
@@ -1263,7 +1265,7 @@ Looked after the servers that every team in the company used each day.\nProjects
         with patch.object(llm, "ask", side_effect=llm.Busy("limit")):
             daily.check_again(job["id"])
         self.assertEqual(db.run("SELECT * FROM jobs")[0], job)
-        self.assertTrue(runner.errors)
+        self.assertIn("limit", daily.failed[job["id"]])
 
     def test_a_title_only_job_waits_for_the_full_ad(self):
         store.add(ad(source="SEEK email", text="") | {"fp": "x", "kind": "tech", "points": 1})
@@ -1676,7 +1678,7 @@ class Asking(Base):
         self.assertIn("Interview: Junior Developer", self.say("New Co want to talk", ("interview", [1], "", "")))
         self.assertEqual([store.get(1)[k] for k in ("status", "outcome")], ["applied", "interview"])
         self.say("hello", reply="Hi")
-        self.assertIn("Jobs applied to", self.sent[-1][1])
+        self.assertIn("Jobs applied to", self.sent[-1][0])
         with patch.object(runner, "start", return_value=True) as start:
             self.assertIn("Adding that job", self.say(Applications.PASTED, ("full_ad", [], "", "")))
         self.assertEqual(start.call_count, 1)

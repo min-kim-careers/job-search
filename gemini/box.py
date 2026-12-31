@@ -44,14 +44,22 @@ def agy(*args, **kw):
     return subprocess.run([AGY, *args], capture_output=True, text=True, timeout=60, **kw)
 
 
-def ask(prompt, text, model, home=HOME, env=None):
-    """-> the last message of one run: {response, usage}."""
+def ask(prompt, text, model, home=HOME, env=None, cancel=None):
+    """-> the last message of one run: {response, usage}. cancel: a file that ends it once it exists."""
     prepare(home, prompt, **({"modelProvider": "gemini"} if env else {}))
     with tempfile.TemporaryDirectory() as empty:
         run = subprocess.Popen([AGY, "--agent", "job-app", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox", "--disable-slash-commands"],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=empty, env={"HOME": str(home), "PATH": os.environ["PATH"]} | (env or {}))
         timer = threading.Timer(540, run.kill)
         timer.start()
+
+        def watch():
+            while run.poll() is None:
+                if cancel.exists():
+                    return run.kill()
+                time.sleep(.5)
+        if cancel:
+            threading.Thread(target=watch, daemon=True).start()
         result, talk = None, ""
         try:
             run.stdin.write(json.dumps({"event": "user", "message": {"content": text}}) + "\n")
@@ -168,7 +176,7 @@ def usage():
         return None
 
 
-def do(job):
+def do(job, cancel=None):
     if job["kind"] == "connect":
         return connect()
     if job["kind"] == "logout":
@@ -177,7 +185,7 @@ def do(job):
             agy("logout")
         return {}
     safe()
-    return ask(job["prompt"], job["text"], job["model"]) | {"left": usage()}
+    return ask(job["prompt"], job["text"], job["model"], cancel=cancel) | {"left": usage()}
 
 
 def serve():
@@ -195,7 +203,7 @@ def serve():
             except (OSError, ValueError):
                 continue
             try:
-                answer = do(job)
+                answer = do(job, path.with_suffix(".cancel"))
             except Failed as e:
                 answer = {"error": str(e), "kind": e.kind}
                 if e.kind == "login":
@@ -205,7 +213,7 @@ def serve():
             part = path.with_suffix(".part")
             part.write_text(json.dumps(answer))
             part.rename(path.with_suffix(".answer"))
-        for old in WORK.glob("*.answer"):  # the app stopped waiting for it
+        for old in [*WORK.glob("*.answer"), *WORK.glob("*.cancel")]:  # the app stopped waiting for it
             if time.time() - old.stat().st_mtime > 60:
                 old.unlink(missing_ok=True)
         time.sleep(0.3)

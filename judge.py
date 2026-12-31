@@ -6,6 +6,7 @@ import cv
 import rules
 import store
 from pipeline import llm
+from pipeline.runner import log
 
 PROMPT_VERSION = 9  # saved with each answer: bump after changing a prompt
 BATCH = 5           # ads per request
@@ -82,7 +83,7 @@ The candidate's own feedback on jobs, newest first. Each note is about the one j
 
 NOTES_FOR_PACK = """
 
-The candidate's own feedback on jobs. Use only facts in it about their skills and experience. Never repeat opinions, preferences or anything else from it.
+The candidate's own feedback on this job. Use only facts in it about their skills and experience. Never repeat opinions, preferences or anything else from it.
 """
 
 PACK = """Write what the candidate needs to apply for this job. They check it and send it themselves.
@@ -167,7 +168,7 @@ PACK_SCHEMA = _object(letter=TEXT, answers={"type": "array", "items": _object(qu
 
 NUMBERS = {"type": "array", "items": {"type": "integer"}}
 CV_SCHEMA = _object(lines={"type": "array", "items": _object(n={"type": "integer"}, text=TEXT)}, projects=NUMBERS, first=NUMBERS)
-DETAILS_SCHEMA = _object(title=TEXT, company=TEXT, place=TEXT)
+DETAILS_SCHEMA = llm.easy(_object(title=TEXT, company=TEXT, place=TEXT))
 PREP_SCHEMA = _object(questions={"type": "array", "items": _object(question=TEXT, say=TEXT, proof=TEXT)}, ask={"type": "array", "items": TEXT})
 
 def extract(job):
@@ -175,13 +176,13 @@ def extract(job):
     return job["source"] == "Adzuna" and not job.get("full_text")
 
 
-def _notes(jobs, heading):
-    """The owner's feedback for the prompt. Titles come from ads, so only plain words of them are kept."""
+def _notes(jobs, heading, own=False):
+    """The owner's feedback for the prompt. own: only what they said about the first of these jobs, for a letter, which must have nothing from another job. Titles come from ads, so only plain words of them are kept."""
     ids, lines = {j["id"] for j in jobs}, []
-    for n in store.notes(limit=MAX_NOTES):
+    for n in store.notes(jobs[0]["id"] if own else None, limit=MAX_NOTES):
         about = f"this job, ad id {n['job_id']}" if n["job_id"] in ids else rules.norm(f"{n['title']} {n['company']}")[:80] or "a deleted job"
         lines.append(f"- [{about}] {' '.join(n['text'].split())}")
-    return heading + "\n".join(lines) if lines else ""
+    return llm.CUT + heading + "\n".join(lines) if lines else ""  # they change more often than the profile above them
 
 
 def _ads_text(jobs):
@@ -201,6 +202,11 @@ def _profile():
     return about + (f"\n\nTheir resume. For what was done, where and when, it is right if the text above differs:\n<resume>\n{resume}\n</resume>" if resume else "")
 
 
+def resume_key():
+    """Which resume the AI gets now, by its text, saved with each match and letter so old ones can be told apart. "" without one."""
+    return cv.key(RESUME.read_bytes()) if RESUME.exists() else ""
+
+
 def _public(text):
     """Text for Gemini: without the owner's name, which a page copied while logged in may have, and without emails and phone numbers."""
     if cv.FILE.exists() and len(name := cv.name()) > 3:
@@ -213,14 +219,21 @@ def _quoted(m, job):
 
 
 def _two_steps(jobs):
-    """Gemini reads the ads, then the owner's AI compares them with the owner. The same answer as with JUDGE. If Gemini can't, this stops: it never spends the owner's plan instead."""
+    """Gemini reads the ads, then the owner's AI compares them with the owner. The same answer as with JUDGE, or None if Gemini failed or missed an ad: judge() then has the owner's AI do both in one request."""
     safe = lambda text: " ".join(re.sub(r"[<>]", " ", text).split())
     by_id, read = {j["id"]: j for j in jobs}, {}
-    for a in llm.GEMINI.ask(READ, _public(_ads_text(jobs)), READ_SCHEMA)[0]["ads"]:
-        if a["id"] in by_id:
-            read.setdefault(a["id"], a | {"must_haves": [m for m in a["must_haves"] if _quoted(m, by_id[a["id"]])]})
-    if not read:
-        raise llm.Busy("it gave no answer", llm.GEMINI.helper)
+    try:
+        for a in llm.GEMINI.ask(READ, _public(_ads_text(jobs)), READ_SCHEMA, once=True)[0]["ads"]:
+            if a["id"] in by_id:
+                read.setdefault(a["id"], a | {"must_haves": [m for m in a["must_haves"] if _quoted(m, by_id[a["id"]])]})
+        why = "" if len(read) == len(by_id) else "it missed an ad"
+    except llm.Cancelled:
+        raise
+    except Exception as e:  # whatever it was, the match goes on without it
+        why = str(e) or type(e).__name__
+    if why:
+        log(f"{llm.GEMINI.helper} couldn't read this ({why}), so {llm.name()} reads it too")
+        return None
     # the ad goes along too, as the needs alone don't show what the work is like. They are numbered so the second AI only writes marks, not the text again: most of a match's tokens are written ones
     needs = "\n\n".join(f"<needs id={i}>\n" + "\n".join(f"{n}. {safe(m['need'])}{' (core)' if m['core'] else ''}" for n, m in enumerate(a["must_haves"], 1)) + "".join(f"\n{n}. {safe(text)} (nice)" for n, text in enumerate(a["nice"], len(a["must_haves"]) + 1)) + f"\nYears: {a['years']}\n</needs>" for i, a in read.items())
     answer, model = llm.ask(MATCH + _profile() + _notes(jobs, NOTES), _ads_text([by_id[i] for i in read]) + "\n\n" + needs, MATCH_SCHEMA)
@@ -234,10 +247,9 @@ def _two_steps(jobs):
 
 def judge(jobs):
     """-> ({job id: answer}, model). Ids it made up or repeated are ignored, and so are requirements whose quote isn't in the ad and rules that aren't in the feedback."""
-    if llm.split():
-        answer, model = _two_steps(jobs)
-    else:
-        answer, model = llm.ask(JUDGE + _profile() + _notes(jobs, NOTES), _ads_text(jobs), JUDGE_SCHEMA)
+    if not (done := llm.split() and _two_steps(jobs)):
+        done = llm.ask(JUDGE + _profile() + _notes(jobs, NOTES), _ads_text(jobs), JUDGE_SCHEMA)
+    answer, model = done
     llm.note("check" if len(jobs) == 1 else "batch", len(jobs))
     notes = store.notes(limit=MAX_NOTES)
     ads, found = {j["id"]: f" {rules.norm(j['title'])} {rules.norm(j.get('full_text') or j['text'])} " for j in jobs}, {}
@@ -313,7 +325,7 @@ def verdict(a, job):
     lacks_most = (missing >= 2 and missing > len(marks) / 2) or (lacks_core and "met" not in marks)
     if a["deal_breaker"].strip() or a.get("against_feedback") or a["fit"]["work"] == "bad" or bad >= 2 or lacks_most or (missing and serious) or rules.last_choice(job, rules.settings()):
         return label, fit, "skip"
-    if rules.COPIED.search(job.get("full_text") or "") or extract(job) and all(m["mark"] != "missing" and _only_title(m, job) for m in needs):  # nothing is known but the title
+    if extract(job) and all(m["mark"] != "missing" and _only_title(m, job) for m in needs):  # nothing is known but the title
         return label, fit, "open"
     if "met" not in (core or marks):  # nothing shows the candidate can do the main work, or the ad names no requirements
         return label, fit, "maybe"
@@ -382,7 +394,7 @@ def pack(job, wish="", earlier=""):
     asked = (f"\n\nThe letter they have now:\n{earlier}" if wish and earlier else "") + (f"\n\nThe candidate asks for this: {wish}" if wish else "")
     if job["pay"].endswith(" estimate"):  # Adzuna's guess, not the ad's figure
         job = job | {"pay": ""}
-    about, ad_text = _profile() + _notes([job], NOTES_FOR_PACK), _ads_text([job])
+    about, ad_text = _profile() + _notes([job], NOTES_FOR_PACK, own=True), _ads_text([job])
     answer, _ = llm.ask(prompt + about + asked, ad_text, PACK_SCHEMA)
     llm.note("pack")
     given = _figures(ad_text)

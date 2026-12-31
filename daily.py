@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+import threading
 import time
 
 import alerts
@@ -25,6 +26,14 @@ PER_JOB = 3000     # tokens to check one, until the app has recorded its own
 INDEED_HOURS = 40  # so every second day: most of what it finds is there for weeks
 EMAIL_HOURS = 1    # between looks at the alert emails with Check emails
 EMPTY_HOURS = 64   # look for alert emails every third day if there were none last time, as looking costs about 26,000 tokens
+
+# What the page shows on each job while it's matched. Kept in memory only: after a restart nothing is running or queued, and a pasted ad was already saved
+matching = []  # ids the AI is reading now. Set before they leave the queue and cleared once saved, as the page loads a job again when it is in neither
+pending = []   # ids that the current run of several still has to do
+queue = {}     # {id: its status when it was queued}: matches the owner asked for one by one, while something else was running
+stopper = threading.Event()  # ends the AI request that is running
+reports = []   # the last few finished matches, for the page to show as they end: see report()
+failed = {}    # {id: why its last match failed}
 
 
 def run():
@@ -225,22 +234,62 @@ def add_full(job, ad, reason):
                  **({"status": "removed", "reason": reason, "decided_at": time.time()} if reason else {}))
 
 
-def judge_waiting(since=None, stop_at=None):
-    """since and stop_at: only for getting new jobs, which checks just the best ones found since then and stops at that many tokens."""
+def judge_waiting(since=None, stop_at=None, again=()):
+    """again: ids of jobs to match again instead, as their match is from an older resume. since and stop_at: only for getting new jobs, which checks just the best ones found since then and stops at that many tokens."""
     if not llm.ready():
         log(f"New jobs aren't matched to your resume: {llm.no_login()}", "error")
         return
     if stop_at and (why := llm.high(llm.provider())):
         return leave(f"New jobs are saved but not matched yet, as your {why}")
-    before = dict(llm.used)
+    before, finished = dict(llm.used), []
     try:
-        judge_new(since, stop_at)
+        judge_new(since, stop_at, again, finished)
     except llm.Busy as e:
-        log(f"{e.who or llm.name()} is busy or at its limit ({e}). The jobs are saved, and the rest can be matched later", "error")
+        log(f"{llm.problem(e)}. The jobs are saved, and the rest can be matched later", "error")
     finally:
+        pending.clear()
+        matching.clear()
+        report(finished)
         requests, read, written = (llm.used[k] - before[k] for k in ("requests", "read", "written"))
         if requests:
             log(f"{llm.name()} used {read:,} tokens reading and {written:,} writing, in {requests} request(s)")
+
+
+def ask_ai(jobs):
+    """judge.judge() -> (answers, model, the resume it used)."""
+    made_with = judge.resume_key()  # before it starts, as the resume can be replaced meanwhile
+    stopper.clear()
+    if not matching:  # all cancelled just before
+        raise llm.Cancelled
+    llm.last.stop = stopper
+    try:
+        return *judge.judge(jobs), made_with
+    finally:
+        llm.last.stop = None
+
+
+def report(ids, why=""):
+    """Tell the page that these jobs were matched together, or couldn't be and why. The best one is named: by colour, then percentage, as in the list."""
+    if jobs := [store.get(i) for i in ids]:
+        order = {"apply": 0, "maybe": 1, "open": 2}
+        best = min(jobs, key=lambda j: (order.get(j["verdict"], 3), -(j["rank"] or 0)))
+        reports.append({"at": time.time(), "count": len(jobs), "why": why, **{k: best[k] for k in ("id", "title", "company", "rank", "verdict", "rough")}, "copied": bool(rules.COPIED.search(best["full_text"] or ""))})
+        del reports[:-5]
+
+
+def cancel(job_id):
+    """Don't match this job after all. It keeps its old answer. If the AI has it with others, the request goes on for them and only this one's answer is dropped, as only jobs still in matching are saved."""
+    unqueue(job_id)
+    if job_id in matching:
+        matching.remove(job_id)
+        if not matching:
+            stopper.set()
+
+
+def unqueue(job_id):
+    queue.pop(job_id, None)
+    if job_id in pending:
+        pending.remove(job_id)
 
 
 def leave(why):
@@ -249,34 +298,57 @@ def leave(why):
     db.set_event("left", why)
 
 
-def judge_new(since=None, stop_at=None):
-    found = store.to_judge(None)
+def uncopy(job):
+    """Take what a site that copies ads added out of a saved ad, before it's matched."""
+    if rules.COPIED.search(job["full_text"] or "") and len(text := sources.clean_ad(job["full_text"], job["title"])) >= 100 and text != job["full_text"]:
+        job["full_text"] = text
+        store.update(job["id"], full_text=text)
+
+
+def judge_new(since=None, stop_at=None, again=(), finished=None):
+    """finished: a list to add the id of each matched job to."""
+    finished = [] if finished is None else finished
+    found = store.old_matches(again) if again else store.to_judge(None)
     if stop_at:
         mine = rules.settings()
         found = [j for j in found if j["found_at"] >= since and not rules.last_choice(j, mine)]
     jobs = found[:max(0, min(AUTO_JUDGED, (stop_at - llm.spent()) // per_job())) if stop_at else MAX_JUDGED]
     log(f"{llm.name()} is matching {len(jobs)} job(s) to your resume" if jobs else "No jobs are waiting to be matched")
     done = 0
+    pending[:] = [j["id"] for j in jobs]
     for i in range(0, len(jobs), judge.BATCH):
         wait(0)  # stops here if asked
         progress(i / len(jobs))
-        batch = jobs[i:i + judge.BATCH]
+        batch = [j for j in jobs[i:i + judge.BATCH] if j["id"] in pending]  # without those the owner took out
+        if not batch:
+            continue
         if stop_at and i and llm.spent() + len(batch) * per_job() > stop_at:
             break
         doing(i, len(jobs))
         step(f"Matching {i + 1} to {i + len(batch)} of {len(jobs)}" if len(jobs) > 1 else "Matching 1 job")
         for j in batch:
             store.update(j["id"], tries=j["tries"] + 1)
+            uncopy(j)
+        matching[:] = [j["id"] for j in batch]
+        for j in batch:
+            unqueue(j["id"])  # also if it was asked for by itself: once is enough
         try:
-            answers, model = judge.judge(batch)
+            answers, model, made_with = ask_ai(batch)
         except llm.Busy:
             for j in batch:
                 store.update(j["id"], tries=j["tries"])  # not the ads' fault
             raise
+        except llm.Cancelled:
+            matching.clear()
+            answers, model, made_with = {}, "", ""
         for j in batch:
-            if a := answers.get(j["id"]):
-                save(j, a, model)
+            if j["id"] not in matching:  # cancelled
+                store.update(j["id"], tries=j["tries"])
+            elif a := answers.get(j["id"]):
+                save(j, a, model, answer_cv=made_with)
                 done += 1
+                finished.append(j["id"])
+        matching.clear()
         log(f"Matched {done} of {len(jobs)} to your resume", "ok")
     if stop_at and len(found) > done:
         leave(f"Matched the best {done} of {len(found)} new jobs, to save your {llm.provider().plan}. The rest are waiting" if jobs else f"{len(found)} new jobs are saved but not matched yet, as getting them used a lot of your plan")
@@ -300,18 +372,59 @@ def rescore():
 
 
 def check_again(job_id):
-    """Judge one job again, with the owner's feedback and the full ad if they pasted it. The old answer stays if this fails."""
-    if not llm.ready():
-        return log(f"Can't match it: {llm.no_login()}", "error")
-    job = store.get(job_id)
+    """Judge one job again now, with any others that are queued."""
+    queue[job_id] = store.get(job_id)["status"]
+    match_queue()
+
+
+def match_queue():
+    """Match the queued jobs, with the owner's feedback and the full ad if they pasted it. Up to BATCH go in one request, which uses fewer tokens than one each, as the instructions and resume are sent once.
+    Never several requests at once: Google's program does one at a time, and Stop and the limits count on a single run. The old answers stay if this fails."""
+    while queue:
+        wait(0)  # stops here if asked
+        ids = list(queue)[:judge.BATCH]
+        matching[:] = ids
+        try:
+            match_batch({i: queue.pop(i) for i in ids if i in queue})
+        finally:
+            matching.clear()
+
+
+def match_batch(was):
+    """One request of match_queue(). was: {id: its status when it was queued}."""
+    jobs = [j for i in was if (j := store.get(i)) and j["status"] == was[i]]  # not one skipped or applied to since
+    if not jobs:
+        return
+    step(f"Matching {len(jobs)} job{'' if len(jobs) == 1 else 's'}")
     try:
-        answers, model = judge.judge([job])
-        if job_id not in answers:
-            return log(f"{llm.name()} gave no answer for {job['title']}. Try again", "error")
-        save(job, answers[job_id], model)
-        log(f"Matched {job['title']} ({job['company']}) to your resume again", "ok")
-    except llm.Busy as e:
-        log(f"{e.who or llm.name()} is busy or at its limit ({e}). Try again later", "error")
+        if not llm.ready():
+            raise llm.Busy(llm.no_login())
+        answers, model, made_with = ask_ai(jobs)
+    except llm.Cancelled:
+        return log("Cancelled")
+    except Exception as e:  # the others would most likely fail the same way, so they aren't tried
+        busy = isinstance(e, llm.Busy)
+        why = f"Can't match it: {llm.no_login()}" if not llm.ready() else f"{llm.problem(e)}. Try again later" if busy else f"Couldn't match it: {e}"
+        failed.update(dict.fromkeys(lost := [*matching, *queue], why))
+        report(lost, why)
+        queue.clear()
+        if not busy:
+            raise
+        return log(why, "warn")  # not an error: the job itself says so, and the notice at the top would stay after it worked
+    finished = []
+    for j in jobs:
+        if j["id"] not in matching:
+            log(f"Cancelled {j['title']}")
+        elif a := answers.get(j["id"]):
+            save(j, a, model, answer_cv=made_with)
+            failed.pop(j["id"], None)
+            finished.append(j["id"])
+            log(f"Matched {j['title']} ({j['company']}) to your resume again", "ok")
+        else:
+            failed[j["id"]] = f"{llm.name()} gave no answer. Try again"
+            report([j["id"]], failed[j["id"]])
+            log(f"{llm.name()} gave no answer for {j['title']}. Try again", "warn")
+    report(finished)
 
 
 def add_pasted(text):
@@ -351,7 +464,7 @@ def write(job_id, what, make):
         store.update(job_id, **found)
         log(f"The {what} for {job['title']} ({job['company']}) is ready", "ok")
     except llm.Busy as e:
-        log(f"{llm.name()} is busy or at its limit ({e}). Try again later", "error")
+        log(f"{llm.problem(e)}. Try again later", "error")
 
 
 def make_prep(job_id):
@@ -361,8 +474,9 @@ def make_prep(job_id):
 def make_pack(job_id, wish=""):
     """What the owner needs to apply for one job: the letter and form answers."""
     def make(job):
+        made_with = judge.resume_key()
         found = judge.pack(job, wish, job["message"] or "")
-        return found["letter"] and {"message": found.pop("letter"), "pack": json.dumps(found)}
+        return found["letter"] and {"message": found.pop("letter"), "message_cv": made_with, "pack": json.dumps(found)}
     write(job_id, "cover letter", make)
 
 

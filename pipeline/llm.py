@@ -5,12 +5,15 @@ Which AI does what:
 - The AI in use, provider(), is Claude or Gemini on the owner's own plan. It gets the resume, preferences and messages, and does all the matching and writing.
 - The free Gemini API key is a helper for either one. It only reads job ads, as Google may use what a free key gets: judge._two_steps().
 - Indeed's search only works with Claude, so it's off when Gemini is in use: daily.connectors().
-At a limit, everything raises Busy and the jobs wait. Nothing switches to the other AI by itself: that would use a plan, or send the resume somewhere, that the owner didn't pick.
+If the key fails once while matching, the AI in use reads those ads too, in the same request as the match. The next match tries the key first again.
+If the AI in use is at a limit, it raises Busy and the jobs wait. The key never takes over its part, as it must not get the resume.
 """
 import json
 import os
+import random
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -24,9 +27,18 @@ from pathlib import Path
 from pipeline import db
 
 MODEL = os.environ.get("CLAUDE_MODEL") or "haiku"  # until the owner picks one
+# goes in instructions between what stays the same and what changes. Claude Code keeps each side for an hour, and a kept side costs a tenth to send again, so put what changes last
+CUT = "\n__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__\n"
+EASY = set()  # answers that need little thinking, by schema. Thinking is most of what the AI writes
 used = {"requests": 0, "read": 0, "written": 0}  # tokens since the app started
 HIGH = 0.8  # with this much of a limit used, the app leaves the rest for the owner
-last = threading.local()  # what the last request in this thread used, until note() saves it
+last = threading.local()  # what the last request in this thread used, until note() saves it. stop: see stopped()
+
+
+def easy(schema):
+    """Marks a simple step, so it's asked for with low effort. Never for matching, letters or resumes."""
+    EASY.add(id(schema))
+    return schema
 
 
 class Busy(Exception):
@@ -35,6 +47,83 @@ class Busy(Exception):
     def __init__(self, why="", who=""):
         super().__init__(why)
         self.who = who
+
+
+class Overloaded(Busy):
+    """The service has too many users right now. Not the owner's limit, so trying again soon is fine and uses nothing up."""
+
+
+def problem(e):
+    """What a Busy means, for the owner."""
+    return f"{e.who or name()} is busy or at its limit ({e})"
+
+
+class Cancelled(Exception):
+    """The owner cancelled what this request was for."""
+
+
+def stopped():
+    """Whether the request in this thread should end now: last.stop is an Event that whoever asked can set. By thread, so cancelling a match never ends a chat message."""
+    return bool((event := getattr(last, "stop", None)) and event.is_set())
+
+
+def _run(command, text, timeout, **more):
+    """subprocess.run(), but it's killed as soon as stopped()."""
+    if not getattr(last, "stop", None):
+        return subprocess.run(command, input=text, capture_output=True, text=True, timeout=timeout, **more)
+    until = time.time() + timeout
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, **more) as p:
+        while True:
+            try:
+                out, err = p.communicate(text, timeout=.5)
+                return subprocess.CompletedProcess(command, p.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                text = None  # already given to it
+                if not (cancelled := stopped()) and time.time() < until:
+                    continue
+            os.killpg(p.pid, signal.SIGKILL)  # with anything it started
+            p.communicate()
+            raise Cancelled if cancelled else subprocess.TimeoutExpired(command[:1], timeout)
+
+
+def _leave(work):
+    """work(), a web request, but not waited for any longer once stopped(). It can't be taken back, so its answer is ignored."""
+    if not getattr(last, "stop", None):
+        return work()
+    got = {}
+
+    def go():
+        try:
+            got["answer"] = work()
+        except BaseException as e:
+            got["error"] = e
+    (thread := threading.Thread(target=go, daemon=True)).start()
+    while thread.is_alive():
+        thread.join(.5)
+        if stopped():
+            raise Cancelled
+    if "error" in got:
+        raise got["error"]
+    return got["answer"]
+
+
+RETRY = (5, 15, 30, 60, 120)  # seconds between tries, about 4 minutes in all. Google asks for growing waits. Not for matching, where the AI in use takes over at once
+ONCE = 120  # seconds to wait for an answer when it's only asked once
+
+
+def _patiently(work):
+    """work(), tried again by itself while the service is overloaded. Cancelling or Stop ends the wait."""
+    for seconds in (*RETRY, 0):
+        try:
+            return work()
+        except Overloaded:
+            if not seconds:
+                raise
+        until = time.time() + seconds + random.random() * 2
+        while time.time() < until:
+            if stopped():
+                raise Cancelled
+            time.sleep(.5)
 
 
 def _program():
@@ -90,11 +179,11 @@ class Claude:
         if token := os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):  # an API key would be billed, so only the plan login is passed on
             env["CLAUDE_CODE_OAUTH_TOKEN"] = token
         command = [_program(), "-p", "--safe-mode", "--tools", "", "--strict-mcp-config",  # no files, commands or connectors
-                   "--no-session-persistence", "--model", model, "--effort", "medium", "--output-format", "stream-json", "--verbose",  # stream-json also says how much of the plan is used
+                   "--no-session-persistence", "--model", model, "--effort", "low" if id(schema) in EASY else "medium", "--output-format", "stream-json", "--verbose",  # stream-json also says how much of the plan is used
                    "--system-prompt", prompt, "--json-schema", json.dumps(schema)]
         with tempfile.TemporaryDirectory() as empty:
             try:
-                done = subprocess.run(command, input=text, env=env, cwd=empty, capture_output=True, text=True, timeout=600)
+                done = _run(command, text, 600, env=env, cwd=empty)
             except subprocess.TimeoutExpired:  # its own message holds the whole prompt, so it must not reach the log
                 raise Busy("no answer in 10 minutes") from None
         self.keep_limits(done.stdout)
@@ -184,6 +273,10 @@ class Gemini:
         (part := self.box / f"{name}.part").write_text(json.dumps(job | {"kind": kind}))
         part.rename(asked)
         while not answer.exists():
+            if stopped():
+                (self.box / f"{name}.cancel").touch()  # the box ends it if it has begun
+                asked.unlink(missing_ok=True)
+                raise Cancelled
             if time.time() > until:
                 asked.unlink(missing_ok=True)
                 raise Busy(f"no answer in {wait // 60} minutes", self.name)
@@ -222,20 +315,23 @@ class Gemini:
         if found:
             db.set_event(f"limits {self.name}", json.dumps(list(found.values())))
 
-    def call(self, path, body=None):
+    def call(self, path, body=None, timeout=600):
         request = urllib.request.Request(f"{self.url}/{path}", json.dumps(body).encode() if body else None, {"x-goog-api-key": self.key, "Content-Type": "application/json", "Api-Revision": "2026-05-20"})
         try:
-            with urllib.request.urlopen(request, timeout=600) as reply:
+            with urllib.request.urlopen(request, timeout=timeout) as reply:
                 return json.loads(reply.read())
         except urllib.error.HTTPError as e:  # its body isn't shown or logged
             if e.code in (400, 401, 403):
                 raise RuntimeError("Gemini refused the key or the request. Test it in Settings, Gemini API key") from None
+            if e.code in (500, 502, 503, 504):
+                raise Overloaded(f"error {e.code}", self.helper) from None
             raise Busy("limit reached" if e.code == 429 else f"error {e.code}", self.helper) from None
         except (OSError, ValueError):
             raise Busy("no answer", self.helper) from None
 
-    def ask(self, prompt, text, schema, model=None):
-        """model: only given when it's the AI in use, by ask() below. Without it, the key is used, and the tokens aren't counted, as they aren't from the plan of the AI in use."""
+    def ask(self, prompt, text, schema, model=None, once=False):
+        """once: fail at the first problem, for matching. model: only given when it's the AI in use, by ask() below. Without it, the key is used, and the tokens aren't counted, as they aren't from the plan of the AI in use."""
+        prompt = prompt.replace(CUT, "\n")  # only Claude Code knows it
         if model:
             if not (signed := self.google()):
                 raise RuntimeError(f"Gemini has no login. {self.fix}")
@@ -253,8 +349,8 @@ class Gemini:
             return answer, signed["model"]
         if not self.key:
             raise RuntimeError("Add a Gemini API key in Settings first")
-        reply = self.call("interactions", {"model": self.model, "store": False, "system_instruction": prompt, "input": text, "generation_config": {"thinking_level": "low"},
-                                           "response_format": {"type": "text", "mime_type": "application/json", "schema": schema}})
+        reply = (lambda work: work() if once else _patiently(work))(lambda: _leave(lambda: self.call("interactions", {"model": self.model, "store": False, "system_instruction": prompt, "input": text, "generation_config": {"thinking_level": "low"},
+                                           "response_format": {"type": "text", "mime_type": "application/json", "schema": schema}}, ONCE if once else 600)))
         try:
             return json.loads("".join(part["text"] for step in reply["steps"] if step["type"] == "model_output" for part in step["content"] if part["type"] == "text")), self.model
         except (KeyError, TypeError, ValueError):

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "shadcn-svelte/tailwind.css";
+@import "tw-animate-css"; /* how the Ask panel slides in on a small screen */
 
 /* only for the app's name. Kept here so it isn't loaded from another site. Licence: fonts/LICENSE */
 @font-face {
@@ -98,6 +99,9 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-border: var(--border);
+  --color-sidebar: var(--background);
+  --color-sidebar-foreground: var(--foreground);
+  --color-sidebar-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
 }

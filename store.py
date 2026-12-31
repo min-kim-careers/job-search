@@ -3,6 +3,7 @@ import json
 import time
 from datetime import date
 
+import cv
 import rules
 from pipeline import db
 from rules import blocked, facts, norm
@@ -22,13 +23,45 @@ def init():
         id INTEGER PRIMARY KEY, key TEXT UNIQUE, fp TEXT, source TEXT, title TEXT, company TEXT, place TEXT, kind TEXT, posted TEXT, pay TEXT,
         url TEXT, text TEXT, points INTEGER, why TEXT, warnings TEXT, status TEXT, reason TEXT, found_at REAL, decided_at REAL,
         tries INTEGER DEFAULT 0, answer TEXT, label TEXT, fit REAL, verdict TEXT, message TEXT, model TEXT, prompt_version INTEGER, full_text TEXT, rank INTEGER, pack TEXT,
-        outcome TEXT, interview_at REAL, followed_at REAL, prep TEXT, cv TEXT, keep INTEGER)""")
+        outcome TEXT, interview_at REAL, followed_at REAL, prep TEXT, cv TEXT, keep INTEGER, answer_cv TEXT, message_cv TEXT)""")
     have = {c["name"] for c in db.run("PRAGMA table_info(jobs)")}
     for name, kind in (("full_text", "TEXT"), ("rank", "INTEGER"), ("pack", "TEXT"),  # the whole ad, from the owner or another site. The order in the list. Form answers; the letter is in message
-                       ("outcome", "TEXT"), ("interview_at", "REAL"), ("followed_at", "REAL"), ("prep", "TEXT"), ("cv", "TEXT"), ("keep", "INTEGER")):  # what came of an application (see mark). Interview practice. The resume's changes for this job. 1 = the owner moved it to To review, so it stays there
+                       ("outcome", "TEXT"), ("interview_at", "REAL"), ("followed_at", "REAL"), ("prep", "TEXT"), ("cv", "TEXT"), ("keep", "INTEGER"), ("answer_cv", "TEXT"), ("message_cv", "TEXT")):  # what came of an application (see mark). Interview practice. The resume's changes for this job. 1 = the owner moved it to To review, so it stays there. The resume the match and the letter were made with (judge.resume_key), empty if it isn't known
         if name not in have:
             db.run(f"ALTER TABLE jobs ADD COLUMN {name} {kind}")
+    if "answer_cv" not in have:
+        _made_before()
     db.run("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, job_id INTEGER, text TEXT, time REAL)")  # the owner's feedback for the AI
+
+
+def _made_before():
+    """Once, when those columns are new: matches and letters weren't saved with a time, but the log has one. If the last was before the resume was saved, they all used an older one. Otherwise it isn't known, so nothing is marked."""
+    import judge  # here, as it imports this file
+    last = db.run("SELECT MAX(time) AS t FROM logs WHERE msg LIKE 'Matched %' OR msg LIKE 'The cover letter for % is ready'")[0]["t"]
+    if last and judge.RESUME.exists() and last < judge.RESUME.stat().st_mtime:
+        db.run("UPDATE jobs SET answer_cv = 'before' WHERE answer IS NOT NULL")
+        db.run("UPDATE jobs SET message_cv = 'before' WHERE message != ''")
+
+
+def resumes():
+    """(the resume's text, its file) as keys, to compare with what a job was made with. Read once for a whole list."""
+    import judge  # here, as it imports this file
+    return judge.resume_key(), cv.key(cv.FILE.read_bytes()) if cv.FILE.exists() else ""
+
+
+def old(job, now):
+    """What was made with an older resume than now (resumes()) -> {"match", "letter", "cv"}. Nothing is redone by itself, as that uses the owner's plan.
+    An answer with verdict open doesn't count: the page shows an estimate instead, which always uses the current resume."""
+    text, file = now
+    is_old = lambda made: bool(text) and made is not None and made != text
+    return {"match": bool(job["answer"]) and job["verdict"] != "open" and is_old(job["answer_cv"]), "letter": bool(job["message"]) and is_old(job["message_cv"]),
+            "cv": bool(job["cv"] and file) and job["cv"].get("file") != file}
+
+
+def old_matches(ids):
+    """The jobs among these, still to review, with a match from an older resume. In the same order."""
+    now = resumes()
+    return [j for i in ids if (j := get(i)) and j["status"] == "new" and old(j, now)["match"]]
 
 
 def key(ad):
@@ -129,11 +162,11 @@ def _parsed(row):
 
 def _rough(job, mine):
     """A guess at the match for a job to review with only its title or part of its ad (see rules.rough), or None."""
-    copied = rules.COPIED.search(job["full_text"] or "")
-    if job["status"] != "new" or not (job["verdict"] == "open" or not job["verdict"] and not job["full_text"] and job["source"].endswith(" email") and not rules.weak(job, mine)):
+    if job["status"] != "new" or not (job["verdict"] == "open" or not job["verdict"] and job["source"].endswith(" email") and not rules.weak(job, mine)):
         return None
     import judge  # here, as it imports this file
-    return rules.rough(job | {"full_text": None if copied else job["full_text"], "text": job["text"] or ""}, mine, judge.RESUME.read_text() if judge.RESUME.exists() else "")
+    # with the ad pasted but not matched yet (it's waiting, failed or was cancelled), the estimate from before stays, so its number and place in the list don't jump
+    return rules.rough(job | {"full_text": None if not job["verdict"] else job["full_text"], "text": job["text"] or ""}, mine, judge.RESUME.read_text() if judge.RESUME.exists() else "")
 
 
 def is_low(j):
@@ -152,9 +185,10 @@ def listing(status):
     order = "rank DESC, points DESC, posted DESC" if status in ("new", "low") else "COALESCE(decided_at, found_at) DESC"
     mine = rules.settings()
     rows = [_parsed(r) for r in db.run(f"""SELECT id, status, source, url, title, company, place, kind, posted, pay, points, why, warnings, reason, label, fit, verdict, rank, outcome, interview_at, followed_at,
-                                                 found_at, decided_at, full_text, text, answer, full_text IS NOT NULL AS has_full, keep,
+                                                 found_at, decided_at, full_text, text, answer, answer_cv, full_text IS NOT NULL AS has_full, keep,
                                                  (COALESCE(message, '') != '' OR pack IS NOT NULL OR cv IS NOT NULL) AS written FROM jobs WHERE status = ? ORDER BY {order} LIMIT 500""", ("new" if status == "low" else status,))]
-    jobs = [_row(j | {"rough": _rough(j, mine), "city": rules.city_of(j["place"], mine), "text": j["full_text"] or j["text"]}) for j in rows]
+    now = resumes()
+    jobs = [_row(j | {"old": status in ("new", "low") and old(j | {"message": "", "cv": None}, now)["match"], "rough": _rough(j, mine), "city": rules.city_of(j["place"], mine), "text": j["full_text"] or j["text"]}) for j in rows]
     if status == "applied":
         jobs = [j | {"progress": progress(j)} for j in jobs]
         return sorted(jobs, key=lambda j: j["progress"]["order"])
@@ -192,7 +226,7 @@ def get(job_id):
     if not rows:
         return None
     job = _parsed(rows[0])
-    job |= {"notes": notes(job_id), "rough": _rough(job, rules.settings())}
+    job |= {"notes": notes(job_id), "rough": _rough(job, rules.settings()), "old": old(job, resumes())}
     return job | ({"progress": progress(job), "follow_up": follow_up(job)} if job["status"] == "applied" else {})
 
 

@@ -8,6 +8,7 @@ from pipeline import db
 
 job = {"running": False, "stop": False, "id": 0, "started": 0, "step": "", "progress": None, "done": 0, "total": 0}  # step: what it is doing now, for the page. progress: 0 to 1, or None if it can't be told. done and total: see doing()
 errors = []  # error lines of the current job
+after = None  # called when a job has ended, so what waited for it can start
 lock = threading.Lock()  # so a click and the daily run can't both start a job
 
 
@@ -77,6 +78,8 @@ def _run(work, main):
             db.set_event("run_ok")
             db.clear_event("run_failed")
         job["running"] = False
+        if after:
+            after()
 
 
 def due_times(s):
@@ -95,10 +98,19 @@ def next_run():
 
 def problem():
     """What the user should know about, or ""."""
+    return _problem()[0]
+
+
+def problem_at():
+    """When that happened, so the page shows each one once. 0 without one."""
+    return _problem()[1]
+
+
+def _problem():
     for name, label in (("run_failed", "Last run had a problem"), ("backup_failed", "Backup failed")):
         if e := db.event(name):
-            return f"{label}: {e['note']}"
-    return ""
+            return f"{label}: {e['note']}", e["time"]
+    return "", 0
 
 
 def run_schedule(daily):

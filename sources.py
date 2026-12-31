@@ -405,6 +405,10 @@ def _only_ad(lines):
     return out
 
 
+# what EDAJOBS adds to the ads it copies: a sentence about the job before the ad, one about the company after it, and its own pay and degree at the end
+ADDED = re.compile(r"^[ \t]*Job information .*job vacancy is located in the city.*\n?|^.*opens the latest job openings in this month.*\n?|^[ \t]*More Information[ \t]*\n\s*Salary\b.*/ month[ \t]*(\n\s*Degree ?:.*)?\n?", re.I | re.M)
+
+
 def _prose(lines):
     """How much real writing there is: menus and lists of jobs are short lines."""
     return sum(len(line) for line in lines if len(line) >= 60)
@@ -447,4 +451,4 @@ def clean_ad(text, title="", page=""):
             start = n
     before = lines[max(0, start - 2):start] if starts and not known else []  # some sites put the company above the title
     ad = [*lines[start:start + 1], *before, *lines[start + 1:end(start)]]
-    return "\n".join(_only_ad(ad) if _prose(ad) >= 300 else lines)
+    return ADDED.sub("", "\n".join(_only_ad(ad) if _prose(ad) >= 300 else lines)).strip()

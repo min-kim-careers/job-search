@@ -12,11 +12,13 @@ MAX_CITIES = 4
 MAX_COUNTRIES = 3  # each is up to 13 requests to Himalayas
 # the filler of a site that copies ads from others, cut off, and adds made-up pay and requirements
 COPIED = re.compile(r"EDAJOBS|job vacancy is located in the city|opens the latest job openings in this month", I)
+COPY_SITE = "Parts of this ad look copied by EDAJOBS, so the score may be off. Paste the original if you can find it."  # when sources.ADDED didn't get all of it
 GRADUATE_IT = 80000  # A$ a year: the median for new Australian IT graduates in full time work. From the survey named below
+WEEKLY = {"software programmers": 2537, "ICT support technicians": 1687, "general clerks": 1438}  # A$ a week: the median for full time work, all levels of experience, May 2025. From the ABS, named below
 # Official Australian figures, saved so the AI doesn't have to look them up or guess. Nothing updates them by itself: see "Update the official figures" in AGENTS.md
 OFFICIAL = f"""Official Australian pay and hiring figures, saved by the app. Use them only if the question is about pay or the job market, and say which year they are from. For anything newer or not here, say you don't have it.
 - New IT graduates, 2025: median full time pay A${GRADUATE_IT:,} a year, and 65.3% of those who wanted full time work had it. Business graduates: A$74,000 and 79.2%. (QILT Graduate Outcomes Survey)
-- Median full time pay a week before tax, May 2025, all levels of experience: software programmers A$2,537, ICT support technicians A$1,687, general clerks A$1,438, all jobs A$1,852. (ABS, from Jobs and Skills Australia)
+- Median full time pay a week before tax, May 2025, all levels of experience: {', '.join(f'{name} A${pay:,}' for name, pay in WEEKLY.items())}, all jobs A$1,852. (ABS, from Jobs and Skills Australia)
 - Employers hiring, 2025-26: 32% in the IT industry, 49% on average elsewhere. 34% of IT employers who were hiring got 20 or more applications a vacancy, 19% across all industries. Under 100 IT employers were asked. (Jobs and Skills Australia)
 - Online ads for ICT professionals, October 2026: 5,743, the lowest on record. (Jobs and Skills Australia)
 - Job vacancies, August 2026, and a year before: professional, scientific and technical services 29,500 (34,300), information media and telecommunications 3,000 (3,500), administrative and support services 26,100 (27,400), health care and social assistance 54,300 (55,300). All industries: 325,000, down 1.3% in a year. (ABS)"""
@@ -30,6 +32,8 @@ TECH = re.compile(r"engineer|develop|software|programm|devops|\b(data|cloud|web|
 DEV = re.compile(r"\b(developers?|programmers?|software|coders?|full[- ]?stack|front[- ]?end|back[- ]?end|ai engineers?|vibe[- ]coding|(web|app|application) development)\b(?!.*\b(test\w*|support|sales)\b)",I)
 OTHER = re.compile(r"\.net|c#|salesforce|\bsap\b|angular|\bphp\b|laravel|\bruby|servicenow|dynamics|sharepoint|\bios\b|android|\bnetwork\b|telecom|electrical|mechanical|civil",I)
 SKILL = {"Python":r"\bpython\b","React":r"\breact\b","TypeScript":r"\btypescript\b","Java":r"\bjava\b","Vue":r"\bvue","Node":r"\bnode\.?js\b","Go":r"\bgolang\b","SQL":r"\b(sql|postgres\w*)\b","Docker":r"\bdocker\b","Linux":r"\blinux\b","DevOps":r"\b(devops|ci/cd)\b","LLM":r"\b(llms?|rag|genai|generative ai|ai engineer\w*|claude)\b","full stack":r"\bfull[- ]?stack (software |web )?(dev|eng)"}
+# more skills and tools to look for in ads, only for the Ask panel's "skills I lack". SKILL above also decides scores, so these aren't in it
+TOOLS = {"AWS":r"\b(aws|amazon web services)\b","Azure":r"\bazure\b","Google Cloud":r"\b(gcp|google cloud)\b","Kubernetes":r"\b(kubernetes|k8s)\b","Terraform":r"\bterraform\b","C# or .NET":r"c#|\.net\b","PHP":r"\bphp\b","Angular":r"\bangular\b","Git":r"\bgit(hub|lab)?\b","Power BI":r"\bpower ?bi\b","Power Platform":r"\bpower (apps|automate|platform)\b","Excel":r"\bexcel\b(?! (in|at|as)\b)","SharePoint":r"\bsharepoint\b","Microsoft 365":r"\b(microsoft|office|m) ?365\b","Active Directory":r"\bactive directory\b|\bentra\b","Salesforce":r"\bsalesforce\b","SAP":r"\bSAP\b","ServiceNow":r"\bservicenow\b","Dynamics 365":r"\bdynamics\b.{0,5}365|\bd365\b","Jira":r"\bjira\b","Xero or MYOB":r"\b(xero|myob)\b","Figma":r"\bfigma\b","ITIL":r"\bitil\b","Security clearance":r"\b(security clearance|nv1|agsva)\b","Driver licence":r"\bdriver'?s?'? licen[cs]e\b"}
 DESK = re.compile(r"\b(administrat\w+|admin|data entry|office|records?|document control\w*|business support|operations|coordinator|clerk|scheduler|analyst|assistant|officer)\b",I)
 HARD = re.compile(r"heavy lifting|manual handling|physically (fit|demanding)|forklift|on your feet|(own|reliable) (car|vehicle)|(car|vehicle) (is )?(essential|required)|night shifts?|fly[- ]in|travel (of )?(up to )?([3-9]\d|100) ?%|extensive travel",I)
 YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:(?:-|–|to)\s*\d{1,2}\s*\+?\s*)?years?\b[^.]{0,40}\bexperience",I)
@@ -243,6 +247,18 @@ def kind(ad):
     """tech, desk or remote (any field), or "" if it's a local job that isn't a desk job."""
     tech = TECH.search(ad["title"]) and "data entry" not in ad["title"].lower()
     return "tech" if tech else "remote" if ad["remote"] else "desk" if DESK.search(ad["title"]) else ""
+
+
+def official_pay(job, mine):
+    """What the official figures say about a job's occupation, in a sentence, or None if they have nothing for it. For when too few saved jobs state their pay."""
+    title = job["title"]
+    if not in_australia(job["place"], mine):
+        return None
+    if JUNIOR.search(title) and TECH.search(title):
+        return f"New IT graduates in Australia earned a median of A${GRADUATE_IT:,} a year in 2025 (QILT Graduate Outcomes Survey)."
+    name = ("software programmers" if DEV.search(title) else "ICT support technicians" if re.search(r"\b(it|ict|desktop|technical|application)\b.{0,20}\bsupport\b|\b(help|service) ?desk\b", title, I)
+            else "general clerks" if not TECH.search(title) and re.search(r"\b(administrat(or|ion|ive)|admin|clerk|data entry|office (assistant|support))\b", title, I) else None)
+    return name and f"{name[0].upper()}{name[1:]} in Australia earned a median of about A${round(WEEKLY[name] * 52, -3):,} a year in May 2025, across all levels of experience (ABS)."
 
 
 def field(ad, mine):

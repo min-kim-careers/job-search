@@ -56,13 +56,36 @@ def shared():
 @app.get("/api/status")
 def status():
     """The current run, counts, any problem, the next scheduled run, when new jobs were last fetched (0 = never), and when they can be again (0 = now)."""
-    return runner.job | {"counts": store.counts(), "problem": runner.problem(), "demo": DEMO, "shared": shared(), "waiting": store.waiting(), "batch": daily.MAX_JUDGED, "fetch_at": daily.fetch_at(), "fetched_at": got["time"] if (got := db.event("collect")) else 0, "emails": {"at": (at := daily.emails_at()), "text": last["note"] if at and (last := db.event("checked emails")) and db.hours_since("checked emails") < daily.EMAIL_HOURS else ""},
+    return runner.job | {"counts": store.counts(), "problem": runner.problem(), "problem_at": runner.problem_at(), "reports": daily.reports, "demo": DEMO, "matching": daily.matching, "queued": [*daily.pending, *daily.queue], "match_failed": daily.failed, "copy_site": {"words": rules.COPIED.pattern, "text": rules.COPY_SITE}, "shared": shared(), "waiting": store.waiting(), "batch": daily.MAX_JUDGED, "fetch_at": daily.fetch_at(), "fetched_at": got["time"] if (got := db.event("collect")) else 0, "emails": {"at": (at := daily.emails_at()), "text": last["note"] if at and (last := db.event("checked emails")) and db.hours_since("checked emails") < daily.EMAIL_HOURS else ""},
                          "last": db.logs(1)[-1]["msg"] if runner.job["running"] else "", "next": f"{due:%a %d %b, %H:%M}" if (due := runner.next_run()) else "", "next_at": due.timestamp() if due else 0, "tally": store.tally(), "failed": runner.errors[0] if runner.errors else "", "result": result, "ai": llm.about(), "ais": llm.each(), **({"alerts": 0, "auto": daily.AUTO_JUDGED} if DEMO else daily.next_run()), "left": left["note"] if (left := db.event("left")) and db.hours_since("left") < 1 else "", "model": llm.model(), "models": llm.models(), "setup": first_time(), "adzuna": onboarding.adzuna(), "tests": {} if DEMO else tests(), "gemini": bool(llm.GEMINI.key) and not DEMO, "google": (signed["label"] if (signed := llm.GEMINI.google()) and not DEMO else ""), "mailbox": bool(onboarding.mailbox()) and not db.event("mail refused"), "claude_mail": daily.with_claude() and not DEMO, "indeed": {"on": bool(db.event("indeed on")), "can": llm.provider() is llm.CLAUDE and alerts.connected() and not DEMO}, "mail_address": mail[0] if (mail := onboarding.mailbox()) and not DEMO else "", "google_account": (llm.GEMINI.google() or {}).get("account", "") if not DEMO else "", "cv": cv.FILE.stat().st_mtime if cv.FILE.exists() and not DEMO else None}
 
 
 @app.get("/api/jobs")
 def jobs(status: Literal["new", "low", "applied", "skipped", "removed", "closed"] = "new"):
     return store.listing(status)
+
+
+@app.get("/api/skills")
+def skills():
+    """Skills the undecided jobs ask for that the owner's resume and profile don't mention -> [{skill, jobs: their numbers}], most asked for first. For the Ask panel. No AI."""
+    try:
+        mine = judge._profile()
+    except RuntimeError as e:
+        raise HTTPException(400, str(e)) from None
+    asked = {name: pattern for name, pattern in (rules.SKILL | rules.TOOLS).items() if not re.search(pattern, mine, re.I)}
+    ads = [(j["id"], f"{j['title']}\n{j['full_text'] or j['text']}") for j in db.run("SELECT id, title, text, full_text FROM jobs WHERE status = 'new'")]
+    found = [{"skill": name, "jobs": [i for i, ad in ads if re.search(pattern, ad, re.I)]} for name, pattern in asked.items()]
+    return sorted((f for f in found if f["jobs"]), key=lambda f: -len(f["jobs"]))
+
+
+@app.get("/api/jobs/{job_id}/pay")
+def similar_pay(job_id: int):
+    """What similar saved jobs pay, in a sentence. If too few say, the official figure for the occupation, or null. For the Ask panel. No AI."""
+    found, mine = store.get(job_id) or not_found(), rules.settings()
+    if usual := rules.usual_pay(found, store.with_pay(), mine):
+        return f"Usually about A${usual[0]:,.0f} a year. That's the middle of {usual[1]} similar saved jobs in {usual[2]}."
+    official = rules.official_pay(found, mine)
+    return official and f"{official} That's for the occupation, not this ad."
 
 
 @app.get("/api/jobs/{job_id}")
@@ -138,7 +161,7 @@ class Model(BaseModel):
 @app.patch("/api/model")
 def set_model(req: Model):
     """Which AI model checks the jobs, writes and answers from now on. It also picks the provider."""
-    # llm.models() leaves out Gemini unless it's in use, so the menu by the message box can't pick it without the privacy note in Settings. Settings sends it here itself
+    # llm.models() leaves out Gemini unless it's in use, so the menu in the Ask panel can't pick it without the privacy note in Settings. Settings sends it here itself
     if req.name not in llm.models() and not any(req.name in p.models and p.ready() for p in llm.PROVIDERS):
         raise HTTPException(400, "Unknown model")
     llm.choose(req.name)
@@ -244,7 +267,7 @@ def clean(req: Copied):
     job = store.get(req.job) if req.job else None
     text = sources.clean_ad(req.text, job["title"] if job else "", req.html)
     title = set(rules.norm(job["title"]).split()) if job else set()
-    return {"text": text, "listed": len(alerts.listed(req.html)), "copied": bool(rules.COPIED.search(req.text)), "right": len(title & set(rules.norm(text).split())) >= .6 * len(title)}  # right: the job's title is in it
+    return {"text": text, "listed": len(alerts.listed(req.html)), "copied": bool(rules.COPIED.search(text)), "right": len(title & set(rules.norm(text).split())) >= .6 * len(title)}  # right: the job's title is in it
 
 
 @app.post("/api/jobs/{job_id}/prep")
@@ -269,23 +292,50 @@ class Check(BaseModel):
 
 @app.post("/api/jobs/{job_id}/check")
 def check(job_id: int, req: Check):
-    """Have the AI judge this one job again."""
+    """Have the AI judge this one job again. If something else is running, it's queued, and goes with the others queued by then."""
     job = store.get(job_id) or not_found()
     full = req.full_text.strip()[:judge.MAX_FULL]
     if full and len(full) < 100:
         raise HTTPException(400, "That's too short to be a full ad")
     if not full:
         needs_ad(job)
-    if DEMO or runner.job["running"]:
+        if not DEMO:
+            daily.uncopy(job)
+    if DEMO or req.then and runner.job["running"]:
         return start("Match again", None)  # gives the reason it can't start
     if full:
         store.update(job_id, full_text=full, pay=rules.stated_pay(full) or job["pay"])
+
+    daily.failed.pop(job_id, None)
+    if not req.then:
+        daily.queue[job_id] = job["status"]
+        if not runner.job["running"]:
+            result.update(text="", job=None)
+        start_queue()
+        return {"ok": True}
 
     def work():
         daily.check_again(job_id)
         if req.then:
             {"pack": daily.make_pack, "cv": daily.make_cv}[req.then](job_id)
     return start("Match again", work, main=False)
+
+
+def start_queue():
+    """Match what is queued, unless something is running: then this is called again when that ends."""
+    if daily.queue:
+        runner.start("Match again", daily.match_queue, main=False)
+
+
+# a few seconds later, so the page, which asks every 3, sees how the run before it ended
+runner.after = lambda: daily.queue and threading.Timer(4, start_queue).start()
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel(job_id: int):
+    """Take a job out of the queue, or end its match. Its old answer and a pasted ad stay."""
+    daily.cancel(job_id)
+    return {"ok": True}
 
 
 class Pack(BaseModel):
@@ -397,14 +447,20 @@ def check_emails():
     return start("Check emails", daily.check_emails, main=False)
 
 
+class Again(BaseModel):
+    again: list[int] = Field([], max_length=500)
+
+
 @app.post("/api/judge")
-def judge_now():
-    return start("Match waiting jobs", daily.judge_waiting)
+def judge_now(req: Again = Again()):
+    """Match the waiting jobs, or with again (job ids), the ones of those whose match is from an older resume. The best 30 at most."""
+    return start("Match waiting jobs", lambda: daily.judge_waiting(again=req.again))
 
 
 @app.post("/api/stop")
 def stop():
     runner.job["stop"] = runner.job["running"]
+    daily.queue.clear()
     return {"ok": True}
 
 
@@ -473,7 +529,7 @@ class Message(BaseModel):
     text: str = Field(min_length=1, max_length=30000)
     job: int | None = None  # the job open on the dashboard
     history: list[Said] = Field([], max_length=4)
-    tag: Literal["", "titles", "profile", "schedule", "block", "feedback"] = ""  # a ready-made start, so the words after it need no AI
+    tag: Literal["", "titles", "profile", "schedule", "block", "feedback", "ask"] = ""  # a ready-made start, so the words after it need no AI
 
 
 asking = threading.Lock()
@@ -631,7 +687,7 @@ def first_time():
 
 @app.post("/api/ask")
 def ask(req: Message):
-    """The box at the bottom of the dashboard: understand the message, then do what it asks for. show: jobs to list, if asked."""
+    """The Ask panel of the dashboard: understand the message, then do what it asks for. show: jobs to list, if asked."""
     can_save()
     if a := chat.direct(req.tag, req.text, req.job, llm.ready()):
         try:
@@ -643,7 +699,8 @@ def ask(req: Message):
     if not asking.acquire(blocking=False):
         raise HTTPException(409, "Still answering the last one")
     try:
-        reply, actions = chat.understand(chat.SAY.get(req.tag, "") + req.text, req.job, [h.model_dump() for h in req.history])
+        # "ask": a ready-made question about the open job. It goes straight to the ad, which saves the request that works out what a message means
+        reply, actions = ("", [{"do": "ask_ad", "jobs": [req.job], "old": "", "text": ""}]) if req.tag == "ask" and req.job else chat.understand(chat.SAY.get(req.tag, "") + req.text, req.job, [h.model_dump() for h in req.history])
         lines, chosen = [reply], [a["do"] for a in actions]
         if "get_jobs" in chosen and "check_jobs" in chosen and not daily.fetch_at():  # one run does both: a second can't start during the first
             actions = [a for a in actions if a["do"] != "check_jobs"]
