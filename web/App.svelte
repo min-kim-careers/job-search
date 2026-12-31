@@ -12,6 +12,7 @@
   import WantsBox from "./WantsBox.svelte"
   import ArrowUp from "@lucide/svelte/icons/arrow-up"
   import Bookmark from "@lucide/svelte/icons/bookmark"
+  import Calculator from "@lucide/svelte/icons/calculator"
   import CalendarClock from "@lucide/svelte/icons/calendar-clock"
   import Check from "@lucide/svelte/icons/check"
   import ChevronDown from "@lucide/svelte/icons/chevron-down"
@@ -1212,7 +1213,11 @@
           <summary class="w-fit cursor-pointer">Ad text{cutOff ? " (cut off)" : ""}</summary>
           <p class="mt-2 text-sm text-foreground break-words whitespace-pre-wrap">{job.full_text || job.text || "Only the title is known."}</p>
             </details>
-                    {#if job.source === "Himalayas"}
+            <!-- Adzuna's terms ask for this on each ad (at least 116 by 23 pixels), and for the next one on pay it guessed -->
+            {#if job.source === "Adzuna"}
+              <a class="mt-1 inline-flex h-[23px] min-w-[116px] items-center text-sm text-link underline" href="https://www.adzuna.com.au" target="_blank" rel="noreferrer">Jobs by Adzuna</a>
+              {#if job.pay?.endsWith(" estimate")}<a class="mt-1 flex w-fit items-center gap-1.5 text-sm text-link underline" title="Salary estimate powered by Adzuna Jobsworth" href="https://www.adzuna.co.uk/jobs/salary-predictor.html" target="_blank" rel="noreferrer"><Calculator class="size-5" aria-hidden="true" />Adzuna Jobsworth</a>{/if}
+            {:else if job.source === "Himalayas"}
               <a class="mt-1 inline-block text-sm text-link underline" href="https://himalayas.app" target="_blank" rel="noreferrer">From Himalayas</a>
             {:else if job.source === "Jobicy"}
               <a class="mt-1 inline-block text-sm text-link underline" href="https://jobicy.com" target="_blank" rel="noreferrer">From Jobicy</a>

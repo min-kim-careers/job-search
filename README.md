@@ -4,9 +4,14 @@ Reading job ads takes hours, and most of them don't suit me. This app collects n
 
 I use it for my own job search, on a small PC at home. Its first live run took under 7 minutes and found 264 different jobs. Plain rules removed 154 of them before the AI read anything.
 
-![Dashboard in dark mode: a list of jobs on the left, and one open job with each requirement marked](screenshots/dashboard.png)
+<table>
+  <tr>
+    <td width="75%"><img src="screenshots/dashboard.png" alt="Dashboard in dark mode: a list of jobs with a match percentage, and one open job with each requirement marked"></td>
+    <td width="25%"><img src="screenshots/phone.png" alt="The same job list on a phone"></td>
+  </tr>
+</table>
 
-*Made-up ads. The layout has changed since this was taken.*
+*Made-up ads.*
 
 **Stack:** Python, FastAPI, SQLite, Svelte 5, Tailwind, Docker Compose, Claude or Gemini
 

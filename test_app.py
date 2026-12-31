@@ -19,6 +19,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 DEMO = sys.argv[1:] == ["demo"]
+TEMP = tempfile.TemporaryDirectory()  # every temporary folder below goes in this one, which is deleted at the end
+tempfile.tempdir = TEMP.name
 os.environ["DB_PATH"] = "data/demo.db" if DEMO else tempfile.mkdtemp() + "/test.db"
 os.environ |= {"ADZUNA_APP_ID": "test-id", "ADZUNA_APP_KEY": "test-key"}
 
@@ -389,7 +391,7 @@ class Collecting(Base):
         ads = [job("Web Developer", "Sydney", "Hybrid"), job("Python Developer", "Auckland, New Zealand", "Remote"), job("Java Developer", "Auckland, New Zealand", "Hybrid"), job("Go Developer", "Berlin", "Remote"),
                job("React Developer", "Remote", "Remote", 50), job("PHP Developer", "Sydney", "Remote", 70), job("Office Coordinator", "Australia", "Remote", 50), job("Data Entry Officer", "Australia", "Remote")]
         net, out = FakeNet(), []
-        net.get = lambda url, pause: [] if "lever" in url else {"jobs": ads if "/linear" in url else []}
+        net.get = lambda url, pause: [] if "lever" in url else {"content": []} if "smartrecruiters" in url else {"jobs": ads if "/linear" in url else []}
         self.assertTrue(sources.boards(net, 2, out, lambda *a: None, {}, MINE["can_work_in"]))
         self.assertEqual({a["title"]: (a["place"], a["old"]) for a in out}, {
             "Web Developer": ("Sydney", False),  # hybrid isn't remote, though the site's own mark says so
@@ -950,7 +952,7 @@ class Judging(Base):
         for need in old["must_haves"]:
             del need["quote"]
         store.update(job_id, answer=json.dumps(old), verdict="apply", rank=70, status="skipped")
-        self.assertEqual((app.job(job_id)["rank"], app.job(job_id)["score"]), (70, []))
+        self.assertEqual((app.job(job_id)["rank"], app.job(job_id)["score"]), (70, None))  # its points can't be worked out any more
 
     def test_a_job_title_is_not_a_requirement_met(self):
         extract, full = {"place": "Sydney", "source": "Adzuna", "points": 1}, {"place": "Sydney", "source": "Company site", "points": 1}
@@ -1009,6 +1011,24 @@ class Judging(Base):
         db.run("UPDATE jobs SET full_text = 'x' WHERE title = 'Salesforce Developer'")  # the owner wants it checked
         self.assertEqual(store.waiting(), 3)
 
+    def test_low_matches_are_listed_apart(self):
+        for title, rank in (("Fifty", 50), ("Low", 49), ("Moved Back", 20), ("Has Letter", 20), ("No Score", None)):
+            store.add(ad(title, title, source="Company site") | {"fp": title, "kind": "", "points": 3})
+            store.update(store.find(store.key(ad(title, title))), full_text="x", rank=rank, verdict="maybe" if rank else None, keep=int(title == "Moved Back"), message="Hi" if title == "Has Letter" else None)
+        self.assertEqual([j["title"] for j in store.listing("low")], ["Low"])
+        self.assertEqual({j["title"] for j in store.listing("new")}, {"Fifty", "Moved Back", "Has Letter", "No Score"})
+        self.assertEqual((store.counts()["new"], store.counts()["low"]), (4, 1))
+        db.run("UPDATE jobs SET rank = 60 WHERE title = 'Low'")  # matched again
+        self.assertEqual(store.listing("low"), [])
+
+    def test_jobs_in_other_cities(self):
+        mine = MINE | {"elsewhere": True}
+        for place, city in (("Fortitude Valley, Brisbane QLD", "Brisbane"), ("Ballarat VIC 3350", "Ballarat"), ("Newcastle, New South Wales, Australia (Hybrid)", "Newcastle"), ("Auckland, New Zealand", ""), ("Australia", ""), ("Remote: Perth", "")):
+            with self.subTest(place=place):
+                self.assertEqual((rules.elsewhere(place, mine), rules.elsewhere(place, MINE)), (city, ""))  # MINE wants no other cities
+        self.assertEqual(sources.adzuna_ad(adzuna("Developer", "Co", "x", "Brisbane Region"), "", False, mine)["place"], "Brisbane")
+        self.assertIsNone(sources.adzuna_ad(adzuna("Developer", "Co", "x", "Brisbane Region"), "", False, MINE))
+
     def test_years_asked(self):
         for text, expected in [("a Senior Test Engineer with 12 years experience in Banking", [12]), ("Experience: 10 Years The", [10]), ("Overall 6  years of experience", [6]), ("Experience: 1 Years", [1]),
                                ("With over 20 years of experience, our team", []), ("12 years of vast business experience", []), ("fixed-term position (2 years)", []), ("at least 5 years of experience", [5])]:
@@ -1021,7 +1041,7 @@ class Judging(Base):
         first = ["Analyst Programmer", "Cloud Engineer", "Software Tester", "Administration Officer"]
         self.assertEqual([j["title"] for j in store.to_judge(9)], first)
         self.assertEqual([j["title"] for j in store.to_judge(2)], first[:2])
-        db.run("UPDATE jobs SET verdict = 'open', rank = points + 50")
+        db.run("UPDATE jobs SET verdict = 'open', rank = points + 50, keep = 1")  # keep: so none goes to Low match
         self.assertEqual([j["title"] for j in store.listing("new")], first)
         db.run("UPDATE jobs SET verdict = 'apply' WHERE title = 'Administration Officer'")  # a better verdict still wins
         self.assertEqual(store.listing("new")[0]["title"], "Administration Officer")
@@ -1401,7 +1421,7 @@ class Asking(Base):
     def test_one_text_for_everything_wanted(self):
         """The searches and order follow the owner's text, and nothing set before it is lost. Blocked companies are a separate list."""
         read = {"titles": ["Nurse"], "order": ["city"], "work": [], "style": ["Hybrid"],
-                "cities": [{"name": "Perth", "state": "WA", "country": "au"}, *({"name": n, "state": "", "country": "NZ"} for n in ("Auckland", "Napier", "Nelson", "Taupo"))], "countries": []}
+                "cities": [{"name": "Perth", "state": "WA", "country": "au"}, *({"name": n, "state": "", "country": "NZ"} for n in ("Auckland", "Napier", "Nelson", "Taupo"))], "countries": [], "only_cities": False}
 
         def save(text, **changes):
             with patch.object(llm, "ask", lambda *a: (read | changes, "test")):  # what the AI would say
@@ -1422,6 +1442,7 @@ class Asking(Base):
         self.assertEqual((now["order"], now["style"]), (["city", "work", "style"], ["Hybrid", "Remote", "On-site"]))
         self.assertEqual((saved()["pay"], saved()["can_work_in"], saved()["places"]["Perth"]), ({"tech": 1}, {"AU": "Australia", "NZ": "New Zealand"}, {"state": "WA", "country": "AU"}))
         self.assertIsNone(db.event("ok Adzuna"))
+        self.assertTrue(saved()["elsewhere"])  # naming cities only says which come first
         text = judge.PROFILE.read_text()
         self.app.block_name("Dodgy")
         self.assertEqual((judge.PROFILE.read_text(), store.get(2)["status"]), (text, "removed"))
@@ -1574,7 +1595,7 @@ class Asking(Base):
         new = lambda c: self.app.Keys(mail_address="sam@example.com", mail_password=c * 16)
         again = lambda: self.app.test_saved(self.app.Saved(name="Gmail"))["text"]
         with patch.object(alerts.imaplib, "IMAP4_SSL", Box), patch.object(onboarding, "KEYS", saved), patch.object(self.app, "TEST_GAP", 0), patch.object(alerts, "claude", side_effect=AssertionError("AI was used")):
-            for refuse, says in (("[AUTHENTICATIONFAILED] Invalid credentials sam@example.com", "make a new app password"), ("[ALERT] Application-specific password required: https://support.google.com/x", "your normal password"), ("[ALERT] Please log in via your web browser", "in a browser"), ("IMAP access is disabled for your domain", "can't be used here")):
+            for refuse, says in (("[AUTHENTICATIONFAILED] Invalid credentials sam@example.com", "Wrong address or app password"), ("[ALERT] Application-specific password required: https://support.google.com/x", "your normal password"), ("[ALERT] Please log in via your web browser", "in a browser"), ("IMAP access is disabled for your domain", "can't be used here")):
                 state["refuse"], asked[:] = refuse, []
                 with self.assertRaises(self.app.HTTPException) as e:
                     self.app.save_keys(new("a"))
@@ -1584,7 +1605,7 @@ class Asking(Base):
             state["refuse"] = ""
             self.app.save_keys(new("a"))
             self.assertEqual(shown()["result"], "part")
-            self.assertIn("no job alerts yet", shown()["text"])
+            self.assertIn("no job alerts have arrived yet", shown()["text"])
             state |= {"mails": {"jobmail@s.seek.com.au": (8, good)}, "from": "jobmail@s.seek.com.au"}
             self.assertEqual(again(), "Working. Alerts in the last 30 days: SEEK 8")
             state["mails"] = {"jobmail@s.seek.com.au": (2, "<p>A new layout</p>")}
@@ -1740,7 +1761,7 @@ class Claude(Base):
                 chat.understand("What does this do?", None, [])
             self.assertIn("Other matches", asked[0])
             self.assertIn("it uses their Other plan", asked[0])
-            self.assertEqual(asked[0].count("Claude"), 1)  # only where it says which ones can be connected
+            self.assertNotIn("Claude", "\n".join(line for line in asked[0].splitlines() if not line.startswith("- Settings")))  # only where it says which ones can be connected
             llm.choose(before)
             self.assertEqual((llm.name(), llm.uses(llm.CLAUDE, "haiku")["batch"]), ("Claude", 3000))
 
