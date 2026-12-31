@@ -7,55 +7,144 @@ import time
 
 import alerts
 import judge
+import onboarding
 import rules
 import sources
 import store
 from pipeline import db, llm
-from pipeline.runner import log, wait
+from pipeline.runner import doing, log, progress, step, wait
 
 MIN_HOURS = 20   # between collections: Himalayas only refreshes daily, and it protects the Adzuna limit
-FULL = ("Company site", "Indeed")  # sources with the whole ad
-MAX_JUDGED = 30  # ads per run, to protect your AI limit
+FULL = ("Company site", "Indeed", "Jobicy")  # sources with the whole ad
+SECONDS = {"Company sites": 60, "Himalayas": 10, "Jobicy": 10, "Adzuna": 200, "Alert emails": 25, "Indeed": 25}  # about how long each takes, for the progress bar
+MAX_JUDGED = 30  # ads checked when the owner asks for that
+# Getting new jobs also uses AI, so it's kept small, by hand or by the schedule:
+PRESS = 60_000     # tokens. Nothing more that uses AI is started if it would go over this
+AUTO_JUDGED = 10   # new ads checked straight after. The others wait until the owner asks
+PER_JOB = 3000     # tokens to check one, until the app has recorded its own
+INDEED_HOURS = 40  # so every second day: most of what it finds is there for weeks
+EMAIL_HOURS = 1    # between looks at the alert emails with Check emails
+EMPTY_HOURS = 64   # look for alert emails every third day if there were none last time, as looking costs about 26,000 tokens
 
 
 def run():
-    """The scheduled run. The owner can also ask for either half."""
-    fetch()
-    judge_waiting()
+    """Get new jobs, then check the best ones: the button and the schedule both do this."""
+    start, began = llm.spent(), time.time()
+    db.clear_event("left")
+    judge_waiting(began if fetch() else 0, start + PRESS)
+
+
+def with_claude():
+    """Whether Claude may search Indeed, and read alert emails if no mailbox is connected. Off until the owner turns it on in Settings, Indeed: each one costs tens of thousands
+    of tokens, while the job boards, Adzuna and the mailbox are read by plain code for nothing."""
+    return bool(db.event("indeed on")) and llm.provider() is llm.CLAUDE and alerts.connected()
+
+
+def connectors():
+    """{alert emails or Indeed: about how many tokens}, for those to read now. The one that has waited longest comes first, and the other waits if both are too much. Only Claude has them, so there are none with Gemini for everything."""
+    if not with_claude() or llm.high(llm.CLAUDE):
+        return {}
+    past, due, direct = llm.uses(llm.CLAUDE, "haiku"), {}, onboarding.mailbox()
+    waits = {"Alert emails": ("emails", EMPTY_HOURS if db.event("no alert emails") else 0), "Indeed": ("indeed", INDEED_HOURS)}
+    for name in sorted(waits, key=lambda name: -min(db.hours_since(f"tried {name}"), db.hours_since(f"ok {name}"))):
+        action, hours = waits[name]
+        if name == "Alert emails" and direct:
+            continue  # read without AI
+        if db.hours_since(f"ok {name}") >= hours and (not due or sum(due.values()) + past[action] <= PRESS):
+            due[name] = past[action]
+    return due
+
+
+def per_job():
+    return llm.uses(llm.provider(), llm.model()).get("batch") or PER_JOB
+
+
+def next_run():
+    """What getting new jobs would use now: tokens for the connectors, and how many new jobs would be checked."""
+    tokens = sum(connectors().values())
+    return {"alerts": tokens, "auto": 0 if llm.high(llm.provider()) else max(0, min(AUTO_JUDGED, (PRESS - tokens) // per_job()))}
 
 
 def fetch():
+    """True if it was time to."""
     if fetch_at():
         return log(f"Not collecting: last done {db.hours_since('collect'):.0f} h ago, and {MIN_HOURS} h must pass", "warn")
+    step("Getting new jobs")
     db.set_event("collect")  # first, so a crash can't lead to collecting again too soon
     collect()
+    return True
 
 
+# The schedule can start a run at any time, but this still applies: a run that is too early only matches the jobs already saved.
+# That's why the page only says "Next run" at the end of its time bar if the schedule starts one as the wait ends
 def fetch_at():
     """When ads may be collected again, as a timestamp. 0 = now."""
     last = db.event("collect")
     return last["time"] + MIN_HOURS * 3600 if last and db.hours_since("collect") < MIN_HOURS else 0
 
 
+# Apart from the 20-hour wait: reading a mailbox doesn't touch the job sites. An hour is only to be polite to Gmail
+def emails_at():
+    """When Check emails may be used again, as a timestamp. 0 = now. Getting new jobs reads them too, so that counts."""
+    last = max((e["time"] for name in ("checked emails", "collect") if (e := db.event(name))), default=0) + EMAIL_HOURS * 3600
+    return last if last > time.time() else 0
+
+
+def check_emails():
+    """Add the jobs from new alert emails, between runs. One login, no AI and no job sites, and the 20-hour wait stays as it is."""
+    if emails_at() or not onboarding.mailbox():
+        return log("Not checking emails: it's too soon, or there is no mailbox", "warn")
+    step("Checking emails")
+    db.set_event("checked emails", "Couldn't check")  # first, so a crash can't lead to checking again too soon
+    found = []
+    # a problem is only a warning: it's shown in the bar, and the next run reads the same emails again
+    worked = alerts.mail(None, look_back("Alert emails"), found, lambda msg, level="info": log(msg, "warn" if level == "error" else level))
+    new, _ = sort_out(None, {"Company sites": [], "Himalayas": [], "Adzuna": [], "Alert emails": found})
+    if worked:
+        db.set_event("ok Alert emails")
+    if worked or found:
+        db.set_event("checked emails", f"{new or 'No'} new job{'' if new == 1 else 's'}")
+
+
+def look_back(name):
+    """How many days of ads to ask for: back to the last time it fully worked, with a day to spare."""
+    gap = db.hours_since(f"ok {name}") / 24
+    return 7 if math.isinf(gap) else min(14, math.ceil(gap) + 1)
+
+
 def collect(net=None):
     net = net or sources.Net(wait)
-    found, listed = {}, {}
-    steps = {"Company sites": lambda *a: sources.boards(*a, listed), "Himalayas": lambda *a: sources.himalayas(*a, rules.settings()["can_work_in"]), "Adzuna": lambda *a: sources.adzuna(*a, rules.settings()["titles"]),
-             "Alert emails": alerts.emails, "Indeed": alerts.indeed}
+    found, listed, mine = {}, {}, rules.settings()
+    lands, direct = mine["can_work_in"], onboarding.mailbox()  # direct: alert emails are read without AI
+    steps = {"Company sites": lambda *a: sources.boards(*a, listed, lands, rules.wants(mine)["city"], mine), "Himalayas": lambda *a: sources.himalayas(*a, lands), "Jobicy": lambda *a: sources.jobicy(*a, lands),
+             "Adzuna": lambda *a: sources.adzuna(*a, mine),
+             "Alert emails": alerts.mail if direct else alerts.emails, "Indeed": alerts.indeed}
+    past, whole, due, worked = 0, sum(SECONDS.values()), connectors(), []
     for name, fetch in steps.items():
         found[name] = []
+        net.progress = lambda part, past=past, share=SECONDS[name]: progress((past + part * share) / whole)
+        net.progress(0)
+        past += SECONDS[name]
         if name == "Adzuna" and not (os.environ.get("ADZUNA_APP_ID") and os.environ.get("ADZUNA_APP_KEY")):
-            log("Skipping Adzuna: add your Adzuna keys to .env", "warn")
+            log("Skipping Adzuna: add your Adzuna keys in Settings, Adzuna", "warn")
             continue
-        if name in ("Alert emails", "Indeed") and not alerts.connected():
-            log(f"Skipping {name}: log Claude in first (see README)", "warn")
+        by_claude = name == "Indeed" or name == "Alert emails" and not direct
+        if by_claude and not with_claude():
+            if name == "Alert emails":
+                log("Alert emails: connect Gmail in Settings, Job alert emails, to read them")
             continue
-        gap = db.hours_since(f"ok {name}") / 24  # look back to the last time it fully worked, with a day to spare
-        days = 7 if math.isinf(gap) else min(14, math.ceil(gap) + 1)
-        log(f"Checking {name}, last {days} days")
+        if by_claude:
+            if name not in due:
+                log(f"{name}: left for a later run, to save your Claude plan" + (f". Your {why}" if (why := llm.high(llm.CLAUDE)) else ""))
+                continue
+            db.set_event(f"tried {name}")
+        gap, days = db.hours_since(f"ok {name}") / 24, look_back(name)
+        if name == "Alert emails" and by_claude and gap < 14:
+            days = gap + 2 / 24  # reading an email again costs tokens, so only what came since, and 2 hours for late ones
+        log(f"{name}, last {math.ceil(days)} days")
         try:
             if fetch(net, days, found[name], log):
-                db.set_event(f"ok {name}")
+                worked.append(name)
         except sources.SlowDown as e:
             log(f"{name} {e}. Leaving it alone until the next run", "error")
         except (KeyError, TypeError, ValueError, AttributeError) as e:
@@ -63,6 +152,8 @@ def collect(net=None):
     if closed := store.close_missing(listed):
         log(f"Closed {closed} job(s) that are gone or over 30 days old")
     sort_out(net, found)
+    for name in worked:  # only now that its jobs are saved, so if the run is stopped before that, the next one finds them again
+        db.set_event(f"ok {name}")
 
 
 def sort_out(net, found):
@@ -72,7 +163,7 @@ def sort_out(net, found):
         mine["applied"].setdefault(month, []).extend(names)
     keys, fps = store.known()
     site_ads = found["Company sites"]
-    ads = [a for a in site_ads if not a["old"]] + found["Himalayas"] + [sources.on_company_site(a, site_ads) or a for a in found["Adzuna"]] + found.get("Alert emails", []) + found.get("Indeed", [])
+    ads = [a for a in site_ads if not a["old"]] + [sources.on_company_site(a, site_ads) or a for a in found["Himalayas"] + found.get("Jobicy", []) + found["Adzuna"]] + found.get("Alert emails", []) + found.get("Indeed", [])
     new = removed = filled = 0
     fetch_text, cut_off = True, store.cut_off()
     for ad in ads:
@@ -87,7 +178,7 @@ def sort_out(net, found):
             try:
                 sources.fill(net, ad)
             except sources.SlowDown as e:
-                log(f"Greenhouse {e}. Its other new ads wait for the next run", "error")
+                log(f"{ad['company']}'s job board {e}. The other new ads wait for the next run", "error")
                 fetch_text = False
                 continue
             except (sources.Failed, KeyError) as e:
@@ -107,7 +198,7 @@ def sort_out(net, found):
         ad |= {"fp": fp, "kind": rules.kind(ad)}
         ad["points"], ad["why"] = rules.score(ad, mine)
         ad["warnings"] = rules.warnings(ad, mine)
-        if ad["source"] != "Himalayas":  # there, $ may be US dollars
+        if ad["source"] not in rules.REMOTE_SITES and rules.in_australia(ad["place"], mine):  # elsewhere, $ may be US dollars
             ad["pay"] = rules.stated_pay(ad["text"]) or ad["pay"]
         store.add(ad, "removed" if reason else "new", reason)
         if not reason and ad["source"] not in FULL:
@@ -115,7 +206,16 @@ def sort_out(net, found):
         new, removed = new + (not reason), removed + bool(reason)
     log(f"{len(ads)} ads found: {new} new to review, {removed} removed by the rules, {len(ads) - new - removed - filled} repeats", "ok")
     if filled:
-        log(f"Found the full ad for {filled} job(s) that had only part of it. They will be judged again", "ok")
+        log(f"Found the full ad for {filled} job(s) that had only part of it. They will be matched again", "ok")
+    return new, removed
+
+
+def add_listed(ads):
+    """Save the jobs from a page the owner copied, by the same rules as ones from alert emails. Returns what to tell them."""
+    near = [ad for ad in ads if ad["place"]]
+    new, removed = sort_out(None, {"Company sites": [], "Himalayas": [], "Adzuna": [], "Alert emails": near})
+    rest = [f"{n} {why}" for n, why in ((len(near) - new - removed, "you already had"), (removed, "removed by the rules"), (len(ads) - len(near), "not in your cities or remote")) if n]
+    return f"Added {new} of the {len(ads)} jobs on that page{' (' + ', '.join(rest) + ')' if rest else ''}." + (" Only their titles are known: paste the full ad of any you like." if new else "")
 
 
 def add_full(job, ad, reason):
@@ -125,28 +225,46 @@ def add_full(job, ad, reason):
                  **({"status": "removed", "reason": reason, "decided_at": time.time()} if reason else {}))
 
 
-def judge_waiting():
+def judge_waiting(since=None, stop_at=None):
+    """since and stop_at: only for getting new jobs, which checks just the best ones found since then and stops at that many tokens."""
     if not llm.ready():
-        log("Not judging: Claude has no login. Add CLAUDE_CODE_OAUTH_TOKEN to .env", "warn")
+        log(f"New jobs aren't matched to your resume: {llm.no_login()}", "error")
         return
+    if stop_at and (why := llm.high(llm.provider())):
+        return leave(f"New jobs are saved but not matched yet, as your {why}")
     before = dict(llm.used)
     try:
-        judge_new()
+        judge_new(since, stop_at)
     except llm.Busy as e:
-        log(f"Claude's limit is reached or it's busy ({e}). The rest wait for the next run", "warn")
+        log(f"{e.who or llm.name()} is busy or at its limit ({e}). The jobs are saved, and the rest can be matched later", "error")
     finally:
         requests, read, written = (llm.used[k] - before[k] for k in ("requests", "read", "written"))
         if requests:
-            log(f"Claude used {read:,} tokens reading and {written:,} writing, in {requests} request(s)")
+            log(f"{llm.name()} used {read:,} tokens reading and {written:,} writing, in {requests} request(s)")
 
 
-def judge_new():
-    jobs = store.to_judge(MAX_JUDGED)
-    log(f"Claude is judging {len(jobs)} job(s)" if jobs else "Nothing waiting to be judged")
+def leave(why):
+    """What a run left for later, for the page and the log."""
+    log(why)
+    db.set_event("left", why)
+
+
+def judge_new(since=None, stop_at=None):
+    found = store.to_judge(None)
+    if stop_at:
+        mine = rules.settings()
+        found = [j for j in found if j["found_at"] >= since and not rules.last_choice(j, mine)]
+    jobs = found[:max(0, min(AUTO_JUDGED, (stop_at - llm.spent()) // per_job())) if stop_at else MAX_JUDGED]
+    log(f"{llm.name()} is matching {len(jobs)} job(s) to your resume" if jobs else "No jobs are waiting to be matched")
     done = 0
     for i in range(0, len(jobs), judge.BATCH):
         wait(0)  # stops here if asked
+        progress(i / len(jobs))
         batch = jobs[i:i + judge.BATCH]
+        if stop_at and i and llm.spent() + len(batch) * per_job() > stop_at:
+            break
+        doing(i, len(jobs))
+        step(f"Matching {i + 1} to {i + len(batch)} of {len(jobs)}" if len(jobs) > 1 else "Matching 1 job")
         for j in batch:
             store.update(j["id"], tries=j["tries"] + 1)
         try:
@@ -159,7 +277,9 @@ def judge_new():
             if a := answers.get(j["id"]):
                 save(j, a, model)
                 done += 1
-        log(f"Judged {done} of {len(jobs)}", "ok")
+        log(f"Matched {done} of {len(jobs)} to your resume", "ok")
+    if stop_at and len(found) > done:
+        leave(f"Matched the best {done} of {len(found)} new jobs, to save your {llm.provider().plan}. The rest are waiting" if jobs else f"{len(found)} new jobs are saved but not matched yet, as getting them used a lot of your plan")
 
 
 def save(job, a, model, **more):
@@ -182,16 +302,16 @@ def rescore():
 def check_again(job_id):
     """Judge one job again, with the owner's feedback and the full ad if they pasted it. The old answer stays if this fails."""
     if not llm.ready():
-        return log("Can't check it: Claude has no login. Add CLAUDE_CODE_OAUTH_TOKEN to .env", "error")
+        return log(f"Can't match it: {llm.no_login()}", "error")
     job = store.get(job_id)
     try:
         answers, model = judge.judge([job])
         if job_id not in answers:
-            return log(f"Claude gave no answer for {job['title']}. Try again", "error")
+            return log(f"{llm.name()} gave no answer for {job['title']}. Try again", "error")
         save(job, answers[job_id], model)
-        log(f"Checked {job['title']} ({job['company']}) again", "ok")
+        log(f"Matched {job['title']} ({job['company']}) to your resume again", "ok")
     except llm.Busy as e:
-        log(f"Claude's limit is reached or it's busy ({e}). Try again later", "error")
+        log(f"{e.who or llm.name()} is busy or at its limit ({e}). Try again later", "error")
 
 
 def add_pasted(text):
@@ -201,15 +321,15 @@ def add_pasted(text):
         raise ValueError("couldn't find a job title in that. Start with the title, then the company")
     link = re.search(r"^\s*(https?://\S+)\s*$", text, re.M)
     remote = bool(re.search(r"\bremote\b|work from home", f"{title} {place}", re.I))
-    town = next((t for t in ("Sydney", "Melbourne") if t in place), "Remote" if remote else "Australia")
-    ad = dict(source="Pasted", title=title, company=company, place=town, remote=remote, posted=time.strftime("%Y-%m-%d"), pay=rules.stated_pay(text), top=0, text=text, url=link[1] if link else "")
+    mine = rules.settings()
+    town = rules.town(place, mine) or ("Remote" if remote else rules.home(mine)[1])
+    ad = dict(source="Pasted", title=title, company=company, place=town, remote=remote, posted=time.strftime("%Y-%m-%d"), pay=rules.stated_pay(text) if rules.in_australia(town, mine) else "", top=0, text=text, url=link[1] if link else "")
     if saved := db.run("SELECT id, status, full_text FROM jobs WHERE key = ?", (store.key(ad),)):
         job = saved[0]
         if job["status"] in ("applied", "skipped"):
             raise ValueError(f"job {job['id']} is the same one, and you already {job['status']} {'to' if job['status'] == 'applied' else ''} it".replace("  ", " "))
         store.update(job["id"], full_text=text, status="new", reason="", decided_at=None, pay=ad["pay"] or store.get(job["id"])["pay"])
         return job["id"], "It was already in your list, so this is now its full ad"
-    mine = rules.settings()
     for month, names in store.applied_companies().items():
         mine["applied"].setdefault(month, []).extend(names)
     ad |= {"fp": store.fingerprint(ad), "kind": rules.kind(ad), "warnings": rules.warnings(ad, mine)}
@@ -223,19 +343,15 @@ def add_pasted(text):
 def write(job_id, what, make):
     """Have the AI write something for one job, only when the owner asks. An older one stays if this fails. make(job) -> the columns to save, or None if it broke the rules."""
     if not llm.ready():
-        return log("Can't write it: Claude has no login. Add CLAUDE_CODE_OAUTH_TOKEN to .env", "error")
+        return log(f"Can't write it: {llm.no_login()}", "error")
     job = store.get(job_id)
     try:
         if not (found := make(job)):
-            return log(f"The {what} for {job['title']} broke the rules, so it wasn't kept. Try again", "error")
+            return log(f"The {what} for {job['title']} had something wrong in it, so it wasn't kept. Try again", "error")
         store.update(job_id, **found)
         log(f"The {what} for {job['title']} ({job['company']}) is ready", "ok")
     except llm.Busy as e:
-        log(f"Claude's limit is reached or it's busy ({e}). Try again later", "error")
-
-
-def make_contact(job_id, who):
-    write(job_id, "message", lambda job: (text := judge.contact(job, who)) and {"contact": text})
+        log(f"{llm.name()} is busy or at its limit ({e}). Try again later", "error")
 
 
 def make_prep(job_id):
@@ -243,8 +359,13 @@ def make_prep(job_id):
 
 
 def make_pack(job_id, wish=""):
-    """What the owner needs to apply for one job: the letter, resume points and form answers."""
+    """What the owner needs to apply for one job: the letter and form answers."""
     def make(job):
         found = judge.pack(job, wish, job["message"] or "")
         return found["letter"] and {"message": found.pop("letter"), "pack": json.dumps(found)}
-    write(job_id, "apply pack", make)
+    write(job_id, "cover letter", make)
+
+
+def make_cv(job_id):
+    """The owner's resume, reworded for one job."""
+    write(job_id, "Resume", lambda job: {"cv": json.dumps(judge.cv_for(job))})

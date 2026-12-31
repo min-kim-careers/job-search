@@ -9,6 +9,7 @@ services:
     volumes:
       - .:/app
       - pip-cache:/root/.cache/pip   # makes the pip install on each start fast
+      - gemini-work:/gemini          # what it swaps with the gemini service
     command: sh -c "pip install -q --root-user-action=ignore -r requirements.txt && uvicorn app:app --host 0.0.0.0 --reload"
     # no ports: only reached by web, via the Docker network (http://api:8000)
     environment:
@@ -34,6 +35,35 @@ services:
       - "${BIND:-127.0.0.1}:5174:5173"
     restart: unless-stopped
 
+  pdf:
+    # turns Word files into PDFs, on this computer. 8.34 or newer: older ones have a security hole
+    image: gotenberg/gotenberg:8-libreoffice
+    # it holds your CV, so it may not fetch or send anything itself
+    command: gotenberg --libreoffice-idle-shutdown-timeout=5m --libreoffice-deny-public-ips --webhook-disable --api-disable-download-from
+    # no ports: only reached by api (http://pdf:3000)
+    restart: unless-stopped
+
+  gemini:
+    # only for Gemini on a Google AI plan. It does nothing until you sign in: docker compose -f compose.dev.yml exec gemini python /box/box.py login
+    # Google's own program runs here, away from the app: it has none of its files, and isn't on its network
+    image: python:3.12-slim
+    command: python /box/box.py
+    init: true
+    environment:
+      PYTHONUNBUFFERED: "1"
+      PATH: /root/.local/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+    volumes:
+      - ./gemini:/box:ro
+      - gemini-home:/root   # the program and its Google login
+      - gemini-work:/work
+    networks: [gemini]
+    restart: unless-stopped
+
+networks:
+  gemini:
+
 volumes:
   pip-cache:
   node-modules:
+  gemini-home:
+  gemini-work:

@@ -1,6 +1,14 @@
 @import "tailwindcss";
 @import "shadcn-svelte/tailwind.css";
 
+/* only for the app's name. Kept here so it isn't loaded from another site. Licence: fonts/LICENSE */
+@font-face {
+  font-family: "Manrope";
+  src: url("./fonts/manrope-latin-700-normal.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
 /* The app's colours, under shadcn's names: cool white and plum in light mode, a violet, pink and peach sunset in dark mode.
    sky: the picture behind the cards.
    primary: actions and whatever is picked. Main buttons fade from primary to primary-end.
@@ -14,11 +22,12 @@
   --foreground: oklch(0.24 0.03 305);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.24 0.03 305);
-  --popover: oklch(1 0 0);
+  --popover: oklch(0.97 0.014 310); /* anything that floats: a little different from --card, so it stands out from the list */
   --popover-foreground: oklch(0.24 0.03 305);
   --primary: oklch(0.42 0.135 325);
   --primary-end: oklch(0.42 0.135 325);
   --link: oklch(0.42 0.135 325);
+  --link-inverse: #ffa3c7; /* on the undo bar, which has the text colour behind it */
   --primary-foreground: oklch(0.985 0.005 320);
   --secondary: oklch(0.93 0.014 310);
   --secondary-foreground: oklch(0.24 0.03 305);
@@ -40,12 +49,13 @@
     --foreground: #fff3ee;
     --card: #281a42;
     --card-foreground: #fff3ee;
-    --popover: #281a42;
+    --popover: #342352;
     --popover-foreground: #fff3ee;
     --primary: #ec6a9f;
     --primary-end: #fbaa70;
     --primary-foreground: #1c1230;
     --link: #ffa3c7;
+    --link-inverse: oklch(0.42 0.135 325);
     --secondary: #4a3073;
     --secondary-foreground: #fff3ee;
     --muted: #36245a;
@@ -63,6 +73,7 @@
 
 /* makes the colours above usable as classes, e.g. bg-primary */
 @theme inline {
+  --font-name: "Manrope", sans-serif;
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -103,4 +114,27 @@
 /* main buttons fade from primary to primary-end */
 [data-slot="button"].bg-primary {
   background-image: linear-gradient(to right, var(--primary), var(--primary-end));
+}
+
+/* whatever floats over the page: a clearer edge and a shadow, and hover colours that still show on it */
+.bg-popover {
+  --border: oklch(0.84 0.02 305);
+  --muted: oklch(0.925 0.018 308);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+}
+@media (prefers-color-scheme: dark) {
+  .bg-popover {
+    --border: #ffffff33;
+    --muted: #443067;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  }
+}
+option {
+  background-color: var(--popover);
+}
+
+/* a greyed out button still shows its description when you point at it */
+[data-slot="button"]:disabled {
+  pointer-events: auto;
+  cursor: not-allowed;
 }

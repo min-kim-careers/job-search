@@ -3,9 +3,24 @@ import json
 import re
 from datetime import date
 from pathlib import Path
+from statistics import median
 
 I = re.I
-MAX_TITLES = 8  # each is 3 Adzuna searches
+MIN_PAYS = 5  # similar jobs that must state their pay before their median is used
+MAX_TITLES = 8  # each is an Adzuna search for every city, and one for remote
+MAX_CITIES = 4
+MAX_COUNTRIES = 3  # each is up to 13 requests to Himalayas
+# the filler of a site that copies ads from others, cut off, and adds made-up pay and requirements
+COPIED = re.compile(r"EDAJOBS|job vacancy is located in the city|opens the latest job openings in this month", I)
+GRADUATE_IT = 80000  # A$ a year: the median for new Australian IT graduates in full time work. From the survey named below
+# Official Australian figures, saved so the AI doesn't have to look them up or guess. Nothing updates them by itself: see "Update the official figures" in AGENTS.md
+OFFICIAL = f"""Official Australian pay and hiring figures, saved by the app. Use them only if the question is about pay or the job market, and say which year they are from. For anything newer or not here, say you don't have it.
+- New IT graduates, 2025: median full time pay A${GRADUATE_IT:,} a year, and 65.3% of those who wanted full time work had it. Business graduates: A$74,000 and 79.2%. (QILT Graduate Outcomes Survey)
+- Median full time pay a week before tax, May 2025, all levels of experience: software programmers A$2,537, ICT support technicians A$1,687, general clerks A$1,438, all jobs A$1,852. (ABS, from Jobs and Skills Australia)
+- Employers hiring, 2025-26: 32% in the IT industry, 49% on average elsewhere. 34% of IT employers who were hiring got 20 or more applications a vacancy, 19% across all industries. Under 100 IT employers were asked. (Jobs and Skills Australia)
+- Online ads for ICT professionals, October 2026: 5,743, the lowest on record. (Jobs and Skills Australia)
+- Job vacancies, August 2026, and a year before: professional, scientific and technical services 29,500 (34,300), information media and telecommunications 3,000 (3,500), administrative and support services 26,100 (27,400), health care and social assistance 54,300 (55,300). All industries: 325,000, down 1.3% in a year. (ABS)"""
+REMOTE_SITES = ("Himalayas", "Jobicy")  # only have remote jobs, from employers anywhere
 SETTINGS = Path(__file__).with_name("settings.local.json")  # private: see settings.example.json
 
 # --- patterns, tested in daily use ---
@@ -60,6 +75,31 @@ def stated_pay(text):
     return ""
 
 
+def yearly(pay):
+    """The middle of the pay an Australian ad states, as a year of full time work, or 0. Not Adzuna's own estimates, and not day or hour rates: those are mostly contracts, which pay more."""
+    found = re.fullmatch(r"A\$([\d,]+)(?:-([\d,]+))?( a year| a week)?", pay or "")
+    if not found:
+        return 0
+    low, high = (int(n.replace(",", "")) * (52 if found[3] == " a week" else 1) for n in (found[1], found[2] or found[1]))
+    return (low + high) / 2 if LIKELY_PAY["year"][0] <= low <= high <= LIKELY_PAY["year"][1] else 0
+
+
+def usual_pay(job, others, mine):
+    """(median, how many, where): the median pay that similar saved jobs state, or None if under MIN_PAYS do. Similar: the same kind of work, and junior or not. The same city if enough there state it, or else all of Australia."""
+    city = town(job["place"], mine)
+    if city and where(city, mine)["country"] != "AU":
+        return None
+    sort = lambda j: (field(j, mine), bool(DESK.search(j["title"])) if field(j, mine) == 2 else True, bool(JUNIOR.search(j["title"])))
+    if not sort(job)[1]:  # neither IT nor a desk job: too many different kinds to compare
+        return None
+    alike = [(j, pay) for j in others if (pay := yearly(j["pay"])) and j["id"] != job["id"] and sort(j) == sort(job)
+             and not DROP.search(j["title"]) and min(years_asked(j["full_text"] or j["text"]) or [0]) < 4]
+    for place, pays in ((city, [pay for j, pay in alike if city and town(j["place"], mine) == city]), ("Australia", [pay for _, pay in alike])):
+        if len(pays) >= MIN_PAYS:
+            return round(median(pays), -3), len(pays), place
+    return None
+
+
 def facts(title, text, years=None):
     """Short facts for the list: job type, where the work is done, years asked for (years: the AI's reading, if judged)."""
     text = title + "\n" + text
@@ -77,9 +117,103 @@ def norm(text):
 def settings():
     """can_work_in: {country code: name}, main one first. pay: yearly floors by kind of job, and what counts as junior or senior pay (0 = ignore).
     titles: job titles to search for. [] = the built-in searches, for junior developer jobs.
-    excluded: companies. seen: [company, title]. applied: {month: companies}, where "=Name" matches only that exact name. never_mention: words kept out of messages."""
-    defaults = {"can_work_in": {"AU": "Australia"}, "titles": [], "never_mention": [], "pay": {}, "excluded": [], "seen": [], "applied": {}}
+    first: the order they want jobs in, see wants(). places: {city: {state, country code}}. elsewhere: False if they want no other cities than those, or else their cities only come first. in_text: True once these are written in the owner's text too, see chat.wants_text(). excluded: companies. seen: [company, title]. applied: {month: companies}, where "=Name" matches only that exact name. never_mention: words kept out of messages."""
+    defaults = {"can_work_in": {"AU": "Australia"}, "titles": [], "first": {}, "places": {}, "elsewhere": True, "in_text": False, "never_mention": [], "pay": {}, "excluded": [], "seen": [], "applied": {}}
     return defaults | (json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {})
+
+
+WANTS_FIRST = {"order": ["work", "style", "city"], "work": ["Development", "Other IT", "Office and other"], "style": ["Remote", "Hybrid", "On-site"], "city": ["Sydney", "Melbourne"]}  # these cities come first until the owner names theirs. Jobs in others are found too, see elsewhere()
+PLACES = {"Sydney": {"state": "NSW", "country": "AU"}, "Melbourne": {"state": "VIC", "country": "AU"}}
+
+
+def wants(mine):
+    """What the owner wants first, best first. order: which of the three lists matters most. Anything they haven't placed goes last. city: any cities, [] = none."""
+    saved = mine.get("first") or {}
+    lists = {name: [x for x in saved.get(name, []) if x in known] + [x for x in known if x not in saved.get(name, [])] for name, known in WANTS_FIRST.items()}
+    return lists | {"city": saved.get("city", WANTS_FIRST["city"])}
+
+
+def town(place, mine):
+    """The city the owner wants that this place is in, or ""."""
+    return next((city for city in wants(mine)["city"] if re.search(rf"\b{re.escape(city)}\b", place, I)), "")
+
+
+# Other places in Australia, so their jobs are kept with their own city. Names that are also well known in other countries, like Newcastle, need a state or "Australia" beside them.
+BIG_CITIES = re.compile(r"\b(Sydney|Melbourne|Brisbane|Perth|Adelaide|Canberra|Hobart|Darwin|Gold Coast|Sunshine Coast|Wollongong|Geelong|Townsville|Cairns)\b", I)
+STATES = r"NSW|VIC|QLD|ACT|WA|SA|TAS|NT"
+STATE_NAMES = r"New South Wales|Victoria|Queensland|Australian Capital Territory|Western Australia|South Australia|Tasmania|Northern Territory"
+
+
+def elsewhere(place, mine):
+    """The city of a place in the main country that isn't one of the owner's cities, like "Brisbane" for "Fortitude Valley, Brisbane QLD". "" if it's another country, not clear, or they want no other cities."""
+    if not mine["elsewhere"] or place.startswith("Remote"):
+        return ""
+    code, land = home(mine)
+    if code == "AU":
+        if m := BIG_CITIES.search(place):
+            return m[0].title()
+        if not re.search(rf"\b({STATES})\b|(?i:\b({STATE_NAMES}|Australia)\b)", place):
+            return ""
+        parts = [re.sub(rf"\b({STATES})\b.*", "", part).strip(" -()") for part in place.split(",")]  # "Ballarat VIC 3350" -> "Ballarat"
+    elif re.search(rf"\b{re.escape(land)}\b", place, I):
+        parts = [part.strip() for part in place.split(",")]
+    else:
+        return ""
+    return next((part[:40] for part in parts if part and part.lower() != land.lower()), "")
+
+
+def city_of(place, mine):
+    """The city to show for a saved job: one of the owner's, or another one. "" for remote jobs and ones that only name the country."""
+    return town(place, mine) or ("" if place.startswith("Remote") or place in ("", home(mine)[1]) else place)
+
+
+def home(mine):
+    """(code, name) of the main country they can work in."""
+    return next(iter(mine["can_work_in"].items()), ("AU", "Australia"))
+
+
+def where(city, mine):
+    """{state, country code} of a city. No city: the main country."""
+    return (mine.get("places") or {}).get(city) or PLACES.get(city) or {"state": "", "country": home(mine)[0]}
+
+
+def in_australia(place, mine):
+    """Is $ in an ad from here Australian dollars?"""
+    return where(town(place, mine), mine)["country"] == "AU"
+
+
+def clean_cities(names):
+    """City names that are safe to search for, no repeats."""
+    found = {}
+    for name in (" ".join(re.sub(r"[^\w.' -]", " ", n).split()) for n in names):
+        if 2 <= len(name) <= 40:
+            found.setdefault(name.lower(), name)
+    return list(found.values())
+
+
+def style(job):
+    """Remote, Hybrid or On-site, or "" if the ad doesn't say."""
+    title, text, place = job["title"], job.get("full_text") or job.get("text") or "", job["place"]
+    if place.startswith("Remote") and place != "Remote?" or re.search(r"\bremote\b", title, I) or re.search(r"\b(fully|100%|completely) remote\b|\bremote (role|position|job|opportunity)\b", text, I):
+        return "Remote"
+    if place == "Remote?" or re.search(FACTS["Hybrid"], title + "\n" + text, I):  # "Remote?": found by a search for remote jobs, but the extract doesn't say so
+        return "Hybrid"
+    return "On-site" if re.search(FACTS["On-site"], text, I) else ""
+
+
+def line(job, mine):
+    """Where a job stands in what the owner wants first: a place in each list, the most important list first. Smaller is better. A local ad that doesn't say hybrid counts as on-site."""
+    want, how = wants(mine), job["style"] if "style" in job else style(job)
+    at = {"work": want["work"].index(WANTS_FIRST["work"][field(job, mine)]), "style": want["style"].index(how or "On-site"),
+          "city": 0 if how == "Remote" else want["city"].index(city) if (city := town(job["place"], mine)) else len(want["city"])}
+    return tuple(at[name] for name in want["order"])
+
+
+def last_choice(job, mine):
+    """True if a job is last on all three lists, so it isn't worth showing as a maybe."""
+    want = wants(mine)
+    last = {name: len(names) - 1 if len(names) > 1 else len(names) for name, names in want.items()}  # their only city isn't a last choice
+    return all(n >= last[name] for n, name in zip(line(job, mine), want["order"]))
 
 
 def blocked(company, names):
@@ -93,10 +227,10 @@ def save(**changes):
     SETTINGS.write_text(json.dumps(saved | changes, indent=1, ensure_ascii=False) + "\n")
 
 
-def clean_titles(titles):
-    """Job titles that are safe to search for: plain words, no repeats, MAX_TITLES at most."""
+def clean_titles(titles, most=MAX_TITLES):
+    """Job titles that are safe to search for: plain words, no repeats."""
     words = (" ".join(re.sub(r"[^\w+#./& -]", " ", t).split()) for t in titles)
-    return list({t.lower(): t for t in words if 2 <= len(t) <= 40}.values())[:MAX_TITLES]
+    return list({t.lower(): t for t in words if 2 <= len(t) <= 40}.values())[:most]
 
 
 def searched_for(ad, mine, word=""):
@@ -159,7 +293,7 @@ def reject_text(ad, mine):
         if re.search(r"\b(must|required?|need to|only|have to)\b", m[0], I) and not re.search(allowed, m[0], I):
             return "work rights elsewhere"
     common = re.findall(r"\b(the|and|to|of|you|a|in|for|with|our|we|is|are|your)\b", ad["text"], I)
-    if ad["source"] == "Himalayas" and len(ad["text"]) > 400 and len(common) < .05 * len(ad["text"].split()):
+    if ad["source"] in REMOTE_SITES and len(ad["text"]) > 400 and len(common) < .05 * len(ad["text"].split()):
         return "not in English"
     if 1000 <= ad["top"] < .9 * mine["pay"].get("tech" if TECH.search(ad["title"]) else "other", 0):  # with 10% to spare, as pay is converted roughly
         return "low pay"
@@ -180,14 +314,14 @@ def score(ad, mine):
     if searched_for(ad, mine):
         add(3, "title you search for")
     elif not TECH.search(title):
-        add(-2 if ad["source"] == "Himalayas" else -3, "not tech")
+        add(-2 if ad["source"] in REMOTE_SITES else -3, "not tech")
     if skills := [name for name, pattern in SKILL.items() if re.search(pattern, text, I)]:
         add(min(3, len(skills)), "/".join(skills[:5]))
     if ad["remote"]:
         add(2, "remote")
     else:
-        if ad["place"] in ("Sydney", "Melbourne"):
-            add(2 if ad["place"] == "Sydney" else 1, ad["place"])
+        if city := town(ad["place"], mine):
+            add(2 if city == wants(mine)["city"][0] else 1, city)
         if re.search(r"\bhybrid\b|work(ing)? from home|\bwfh\b", text, I):
             add(2, "hybrid")
         elif re.search(r"\bon[- ]?site\b|\bin[- ]office\b|(5|five) days", text, I):
@@ -207,6 +341,82 @@ def score(ad, mine):
         elif pay["senior_from"] and ad["top"] >= pay["senior_from"]:
             add(-2, "senior-level pay")
     return points, why
+
+
+def whole(parts, total):
+    """{name: points} -> [{"name", "points"}], in whole points that add up to total, the most helpful first. Those that come to nothing are left out."""
+    points = {name: int(n // 1) for name, n in parts.items()}
+    for name in sorted(parts, key=lambda name: points[name] - parts[name])[:max(0, total - sum(points.values()))]:  # the ones that lost the most by rounding down
+        points[name] += 1
+    if points and (left := total - sum(points.values())):
+        points[max(points, key=lambda name: abs(points[name]))] += left
+    return [{"name": name, "points": n} for name, n in sorted(points.items(), key=lambda p: -p[1]) if n]
+
+
+def rough(job, mine, resume):
+    """A guess for a job with only its title or part of its ad: {"rank", "verdict", "why"}. From fixed checks, without AI. What the ad doesn't say counts for nothing, and only something it does say makes a job a skip.
+    job needs "text": what is known of the ad. resume: its text, which stays here."""
+    title, text = job["title"], job["title"] + "\n" + job["text"]
+    want, how, city, said = wants(mine), style(job), town(job["place"], mine), " ".join(job["why"] or [])
+    # parts: points for and against. The kind of work and the years asked count most. The weights are choices.
+    # when added, compared with 39 jobs that also had a real match, it put a better job above a poor one about 3 times in 4: good for sorting, not for rejecting
+    fits, against, parts = [], [], {}
+    group = field(job, mine)
+    choice = want["work"].index(WANTS_FIRST["work"][group])  # as in line()
+    parts["Kind of work"] = 12 if searched_for(job, mine) else (8, -4, -16)[choice]
+    if JUNIOR.search(title):
+        parts["Junior level"] = 8
+    if searched_for(job, mine) or JUNIOR.search(title) and group < 2:
+        fits.append("title")
+    elif choice == 0:
+        fits.append("kind of work")
+    else:
+        against.append(f"The kind of work is your {('', 'second', 'last')[choice]} choice.")
+    if OTHER.search(title) and not searched_for(job, mine):
+        parts["Specialty"] = -12
+        against.append("The title names a different specialty.")
+    if how == "Remote":
+        fits.append("remote work")
+    elif city:
+        parts["City"] = 5 if city == want["city"][0] else 2
+        fits.append("city")
+    if job["place"] == "Remote: anywhere":
+        parts["Competition"] = -8
+        against.append("People anywhere can apply.")
+    if how:
+        parts[how] = (4, 1, -5)[want["style"].index(how)]
+    asked = [name for name, pattern in SKILL.items() if re.search(pattern, text, I)] if resume else []
+    have = [name for name in asked if re.search(SKILL[name], resume, I)]
+    lacks = [name for name in asked if name not in have]
+    parts |= {"Skills you have": 4 * min(3, len(have)), "Skills you lack": -4 * min(3, len(lacks))}
+    if lacks:
+        against.append(f"Mentions {' and '.join(lacks[:2])}, not on your resume.")
+    years = min(years_asked(text) or [int(y) for y in YEARS.findall(text) if 0 < int(y) <= 10] or [0])
+    if years:
+        parts["Years of experience"] = -15 if years >= 3 else -3
+        against.insert(0, f"Asks for {years}+ year{'s' * (years > 1)}.")
+    elif WANTS.search(job["text"]):
+        parts["Years of experience"] = -12
+        against.insert(0, "Wants someone experienced.")
+    for reason, points, words in (("junior-level pay", 5, ""), ("low pay", -8, "The pay is below what you want."), ("senior-level pay", -10, "The pay looks like a senior job.")):
+        if reason in said:
+            parts["Pay"] = parts.get("Pay", 0) + points
+            against += [words] if words else []
+    last = last_choice(job | {"style": how or "?"}, mine) if how else False  # only if the ad says how the work is done
+    if last:
+        against.insert(0, "The work, place and city all come last in your job preferences.")
+    skip = years >= 4 or last
+    parts = {name: .9 * n for name, n in parts.items()}
+    percent = round(48 + sum(parts.values()))  # starts in the middle, as so little is known
+    # a guess never looks as sure as a real match, and a red one never looks good
+    percent, before = max(15, min(percent, 40 if skip else 80)), percent
+    if percent != before:
+        parts["Ruled out by the ad" if skip else "Limit for a rough guess"] = percent - before
+    good = (" and ".join([", ".join(fits[:-1]), fits[-1]] if len(fits) > 1 else fits) + (" fit." if len(fits) > 1 else " fits.")).capitalize() if fits else ""
+    if have:
+        good += f" {' and '.join(have[:2])} {'are' if len(have) > 1 else 'is'} on your resume."
+    why = " ".join(filter(None, [good.strip(), *against[:2]])) or "Nothing in it clearly fits or rules it out."
+    return {"rank": percent, "verdict": "skip" if skip else "apply" if percent >= 65 else "maybe", "why": why, "start": 48, "parts": whole(parts, percent - 48)}
 
 
 def warnings(ad, mine):

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from pipeline import db
 
-job = {"running": False, "stop": False, "id": 0, "started": 0}
+job = {"running": False, "stop": False, "id": 0, "started": 0, "step": "", "progress": None, "done": 0, "total": 0}  # step: what it is doing now, for the page. progress: 0 to 1, or None if it can't be told. done and total: see doing()
 errors = []  # error lines of the current job
 lock = threading.Lock()  # so a click and the daily run can't both start a job
 
@@ -20,6 +20,21 @@ def log(msg, level="info"):
     if level == "error":
         errors.append(msg)
     db.add_log(job["id"], level, msg)
+
+
+def progress(part):
+    """How far the current job is, from 0 to 1, for the bar on the page."""
+    job["progress"] = round(min(1, max(0, part)), 3)
+
+
+def doing(done, total):
+    """For work on a known number of things: how many are finished, so the page can show real counts."""
+    job.update(done=done, total=total)
+
+
+def step(name):
+    """What the current job is doing now, in a few words, for the page."""
+    job["step"] = name
 
 
 def wait(seconds):
@@ -39,7 +54,7 @@ def start(title, work, main=True):
     with lock:
         if job["running"]:
             return False
-        job.update(running=True, stop=False, id=db.next_job(), started=time.time())
+        job.update(running=True, stop=False, id=db.next_job(), started=time.time(), step="", progress=None, done=0, total=0)
         errors.clear()
     log(title, "job")
     threading.Thread(target=_run, args=(work, main), daemon=True).start()
