@@ -42,7 +42,7 @@ judge.RESUME = Path("/none")
 onboarding.KEYS = Path("/none")
 NOW = time.time()
 TODAY = datetime.now(timezone.utc).isoformat()
-MINE = {"titles": [], "can_work_in": {"AU": "Australia", "NZ": "New Zealand"}, "never_mention": ["Secretville"],
+MINE = {"titles": [], "can_work_in": {"AU": "Australia", "NZ": "New Zealand"}, "elsewhere": False, "never_mention": ["Secretville"],
         "pay": {"tech": 50000, "other": 40000, "junior_up_to": 90000, "senior_from": 120000}, "excluded": ["Badco"], "seen": [["Oldco", "Junior Developer"]], "applied": {"2026-11": ["Repeat Labs"]}}
 LONG = "We build booking software for clinics. You will write Python and React features with a small team, fix bugs and review code. "
 
@@ -1818,6 +1818,9 @@ DEMO_ADS = [
     ("Junior Field Technician", "Northbank Telecom", "Melbourne", 2, "Install equipment at customer sites.", "", "", (), {}),
     ("Junior Systems Administrator", "Night Desk IT", "Sydney", 2, "Night shifts on a rotating roster.", "", "", (), {}),
 ]
+
+DEMO_SITE = [{"id": 1, "title": "Junior Backend Engineer", "absolute_url": "https://example.com/1", "location": {"name": "Remote - Australia"}, "first_published": TODAY}]
+
 
 def demo_ask(prompt, text, schema):
     found = [(int(i), title) for i, title in re.findall(r"<ad id=(\d+)>\nTitle: (.*)", text)]
