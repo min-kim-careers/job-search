@@ -453,86 +453,50 @@ class Collecting(Base):
         self.assertEqual(net.calls, 10)
 
     def test_not_collected_twice_in_a_day(self):
-        with patch.object(daily, "collect") as collect, patch.object(daily, "judge_waiting"):
+        with patch.object(daily, "collect") as collect:
             self.assertEqual(daily.fetch_at(), 0)
-            daily.run()
+            daily.fetch()
             self.assertAlmostEqual(daily.fetch_at(), time.time() + daily.MIN_HOURS * 3600, delta=60)
             daily.fetch()
         collect.assert_called_once()
 
-    def test_the_button_gets_jobs_then_checks_them(self):
-        did = []
-        with patch.object(sources, "Net", lambda wait: FakeNet()), patch.object(daily, "step", did.append), patch.object(daily, "judge_new", wraps=daily.judge_new) as judge_new:
-            daily.run()
-            self.assertEqual(did[0], "Getting new jobs")
-            self.assertRegex(did[1], r"Matching (1 to \d+ of \d+|1 job)")
-            daily.run()  # within 20 hours: only the check
-            self.assertEqual((did.count("Getting new jobs"), judge_new.call_count), (1, 2))
-
-    def press(self, new=20, tokens=3000, connector=None):
-        """Get new jobs, with made-up ads and an AI that uses this many tokens for each. -> (how many were checked, what was read, what it left)"""
-        db.run("DELETE FROM events WHERE name = 'collect'")
-        asked, read = [], []
-        def collect():
-            for n in range(new):
-                store.add(ad(title=f"Junior Developer {n} {time.time()}", company=f"Co {n} {time.time()}", source="Company site") | {"points": 5})
-            for name, used in daily.connectors().items():
-                read.append(name)
-                db.set_event(f"tried {name}")
-                db.set_event(f"ok {name}")
-                llm.count("haiku", connector or used, 0)
-        def judged(jobs):
-            asked.extend(jobs)
-            llm.count("haiku", tokens * len(jobs), 0)
-            return {}, "test"
-        with patch.object(daily, "collect", collect), patch.object(judge, "judge", judged), patch.object(daily, "with_claude", lambda: True):
-            before = llm.spent()
-            expected = daily.next_run()
-            daily.run()
-        left = db.event("left")
-        self.assertLessEqual(expected["alerts"] + expected["auto"] * 3000, daily.PRESS)
-        return len(asked), read, llm.spent() - before, left["note"] if left else ""
-
     def ago(self, hours):
         db.run("UPDATE events SET time = time - ?", (hours * 3600,))
 
-    def test_getting_jobs_stays_small(self):
-        old = store.waiting()
-        checked, read, spent, left = self.press()
-        self.assertEqual((checked, read, spent), (10, ["Alert emails"], 56_000))  # not Indeed too, as both are over the limit
-        self.assertIn("of 20 new jobs", left)
-        self.assertEqual(store.waiting(), old + 20)  # made-up answers save nothing, so all still wait
-        self.ago(24)
-        checked, read, spent, left = self.press()
-        self.assertEqual((checked, read), (5, ["Indeed"]))
-        self.assertLessEqual(spent, daily.PRESS)
-        self.ago(24)
-        self.assertEqual(self.press()[:2], (10, ["Alert emails"]))  # Indeed only every second day
-        db.set_event("no alert emails")
-        self.ago(24)
-        self.assertEqual(self.press()[1], ["Indeed"])
-        self.ago(24)
-        self.assertEqual(self.press()[1], [])  # there were no emails last time, so it doesn't look again yet
-        self.assertEqual(self.press(new=3)[0], 3)
+    def test_connectors_take_turns(self):
+        """Alert emails read by Claude and Indeed's search, the only AI that getting new jobs may use."""
+        def due():
+            names = list(daily.connectors())
+            for name in names:
+                db.set_event(f"tried {name}")
+                db.set_event(f"ok {name}")
+            return names
+        with patch.object(daily, "with_claude", lambda: True):
+            self.assertLessEqual(sum(daily.connectors().values()), daily.PRESS)
+            self.assertEqual(due(), ["Alert emails"])  # not Indeed too, as both are over the limit
+            self.ago(24)
+            self.assertEqual(due(), ["Indeed"])
+            self.ago(24)
+            self.assertEqual(due(), ["Alert emails"])  # Indeed only every second day
+            db.set_event("no alert emails")
+            self.ago(24)
+            self.assertEqual(due(), ["Indeed"])
+            self.ago(24)
+            self.assertEqual(due(), [])  # there were no emails last time, so it doesn't look again yet
 
-    def test_getting_jobs_stops_when_the_ai_uses_more_than_expected(self):
-        self.assertEqual(self.press(connector=59_000)[0], 0)
-        self.assertIn("used a lot", db.event("left")["note"])
-        self.ago(24)
-        with patch.object(daily, "connectors", dict):
-            self.assertEqual(self.press(tokens=11_000)[0], 5)  # the second batch would go over
-
-    def test_nothing_automatic_when_the_plan_is_nearly_used(self):
-        def limit(used, resets):
-            db.set_event("limits Claude", json.dumps([{"name": "Weekly limit", "used": used, "resets": resets}]))
-        limit(.85, time.time() + 999)
-        self.assertEqual(self.press(), (0, [], 0, "New jobs are saved but not matched yet, as your weekly limit is 85% used"))
-        self.assertTrue(store.waiting())
-        with patch.object(judge, "judge", return_value=({}, "test")) as asked:
-            daily.judge_waiting()  # the owner's own press still works
-        asked.assert_called()
-        limit(.85, time.time() - 1)  # has reset since
-        self.assertEqual(self.press()[0], 10)
+    def test_no_connectors_when_the_plan_is_nearly_used(self):
+        def limit(resets):
+            db.set_event("limits Claude", json.dumps([{"name": "Weekly limit", "used": .85, "resets": resets}]))
+        with patch.object(daily, "with_claude", lambda: True):
+            limit(time.time() + 999)
+            self.assertEqual(daily.connectors(), {})
+            with patch.object(sources, "Net", lambda wait: FakeNet()):
+                daily.fetch()
+            with patch.object(judge, "judge", return_value=({}, "test")) as asked:
+                daily.judge_waiting()  # the owner's own press still works
+            asked.assert_called()
+            limit(time.time() - 1)  # has reset since
+            self.assertTrue(daily.connectors())
 
     def test_getting_jobs_does_not_judge_them(self):
         with patch.object(sources, "Net", lambda wait: FakeNet()), patch.object(llm, "ask") as ask:
@@ -1484,9 +1448,11 @@ class Asking(Base):
             with self.subTest(a[0]):
                 self.assertTrue(self.say("x", a).startswith("Not done: "))
         with patch.object(runner, "start", return_value=True) as start:
-            self.assertIn("then matching", self.say("get and check", ("get_jobs", [], "", ""), ("check_jobs", [], "", "")))
-        self.assertEqual([c.args[1] for c in start.call_args_list], [daily.run])
-        db.set_event("collect")
+            self.assertIn("Getting new jobs", self.say("get jobs", ("get_jobs", [], "", "")))
+            db.set_event("collect")
+            with self.assertRaises(self.app.HTTPException):  # too early, so nothing starts
+                self.app.run_now()
+        self.assertEqual([c.args[1] for c in start.call_args_list], [daily.fetch])
         self.assertIn("20-hour wait", self.say("get jobs", ("get_jobs", [], "", "")))
 
     def test_the_model_can_be_changed(self):
@@ -1771,7 +1737,7 @@ class Claude(Base):
             asked = []
             with patch.object(llm, "ask", lambda prompt, *a: (asked.append(prompt), ({"reply": "", "actions": []}, "small"))[1]):
                 chat.understand("What does this do?", None, [])
-            self.assertIn("the AI matches", asked[0])
+            self.assertIn("the AI marks how well", asked[0])
             self.assertIn("it uses their AI plan", asked[0])
             self.assertNotIn("Claude", "\n".join(line for line in asked[0].splitlines() if not line.startswith("- Settings")))  # only where it says which ones can be connected
             llm.choose(before)

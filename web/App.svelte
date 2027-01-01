@@ -92,7 +92,6 @@
   // no amount here, as it varies too much from run to run
   // the model menu, from the least of the plan used to the most. Models of a second AI in it need their names, to tell them apart
   const tiers = $derived(Object.keys(status.models ?? {}).length === 3 ? ["Light", "Standard", "Strong"] : [])
-  const eachRun = "uses AI"
   // ready-made starts for a message. Each is a tag inside the box
   const PRESETS = {
     block: { tag: "Block", hint: "company name", title: "Hide this company's jobs" },
@@ -1031,7 +1030,7 @@
   {#if getting}
     <span role="status" class="whitespace-nowrap"><Spinner class="mr-1.5" /><span class="max-sm:sr-only">Getting new jobs… </span>{#if status.progress != null}{Math.round(status.progress * 100)}%{/if}</span>{@render stop()}
   {:else if !status.fetch_at}
-    <Button size="sm" class="max-sm:px-2" variant={matchable.length ? "outline" : "default"} title="{status.fetched_at ? `Last run ${dayTime(status.fetched_at)}. ` : ""}{status.auto ? `Matches the best ${status.auto} too` : "Won't match them, as your plan is nearly used"}{status.auto || status.alerts ? `. ${eachRun[0].toUpperCase()}${eachRun.slice(1)}` : ""}" disabled={status.demo || status.running} onclick={() => run("Get new jobs", "/run")}><span class="contents max-sm:hidden">{@render ai()}</span><RefreshCw class="size-4 sm:hidden" aria-hidden="true" />{@render jobsLabel()}</Button>
+    <Button size="sm" class="max-sm:px-2" variant={matchable.length ? "outline" : "default"} title="{status.fetched_at ? `Last run ${dayTime(status.fetched_at)}. ` : ""}Adds jobs without matching them{status.alerts ? `. ${uses(status.alerts)}` : ""}" disabled={status.demo || status.running} onclick={() => run("Get new jobs", "/run")}><RefreshCw class="size-4" aria-hidden="true" />{@render jobsLabel()}</Button>
   {:else}{@render jobsMenu()}{/if}
 {/snippet}
 
@@ -1056,8 +1055,8 @@
   {@const all = tickedJobs.length > 0 && tickedJobs.length === visible.length}
   {@const ready = visible.filter((j) => j.ready && canMatch(j))}
   {@const old = visible.filter((j) => j.old && canMatch(j))}
-  <!-- its box is exactly above those in the list: both have their middle 21 pixels from the edge. Its arrow's background starts 6 pixels after the box, and the list's name 16 after that, so each arrow is clearly with its own. A narrow list only has room for 8. The count is at the far right, in line with the scores. A narrow list has no room for it beside the progress of a run -->
-  <div class="mr-2 ml-2.25 flex shrink-0 items-center @max-[24rem]:mr-0 {matching && !tickedJobs.length ? "@max-[24rem]:hidden" : ""}">
+  <!-- its box is exactly above those in the list: both have their middle 21 pixels from the edge. Its arrow's background starts 6 pixels after the box, and the number of jobs 8 after that, so what you see of all three is about evenly spaced -->
+  <div class="ml-2.25 flex shrink-0 items-center">
     <button type="button" role="checkbox" aria-checked={all ? "true" : tickedJobs.length ? "mixed" : "false"} class="grid h-8 w-6 place-items-center rounded-md outline-none hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50" title={tickedJobs.length ? "Untick all" : "Tick all in this list"} aria-label="Tick all jobs" disabled={!visible.length} onclick={() => (tickedJobs.length ? untick() : tickAll(visible))}>{@render tickBox(all, tickedJobs.length > 0)}</button>
     <DropdownMenu.Root bind:open={tickMenuOpen}>
       <DropdownMenu.Trigger class="ml-0.5 grid h-8 w-6 place-items-center rounded-md outline-none hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50" title={tickMenuOpen ? undefined : "Choose which to tick"} aria-label="Choose which to tick" disabled={!visible.length}><ChevronDown class="size-4" aria-hidden="true" /></DropdownMenu.Trigger>
@@ -1221,7 +1220,8 @@
       {#if !ZONES.includes(schedule.timezone)}<option value={schedule.timezone}>{schedule.timezone}</option>{/if}
     </select>
   </div>
-  <p class={muted}><Sparkles class="mr-1 inline size-3.5" aria-hidden="true" />{status.auto ? `Matches up to ${status.auto} new full ads each run, ${eachRun.replace("uses", "using")}` : `Won't match jobs, as your plan is nearly used`}.</p>
+  <p class={muted}>Only gets new jobs. You choose which to match.</p>
+  {#if status.claude_mail}<p class={muted}><Sparkles class="mr-1 inline size-3.5" aria-hidden="true" />{status.mailbox ? "Indeed's search uses" : "Indeed's search and alert emails use"} AI on some runs.</p>{/if}
 {/snippet}
 
 {#snippet docButton(what, text)}
@@ -1343,9 +1343,9 @@
             {#if schedule}
               <div class="flex items-center justify-between gap-3">
                 <p class="text-base font-semibold">{!schedule.enabled ? "The schedule is off" : status.next_at ? `Next run ${dayTime(status.next_at)}` : "Pick at least one day"}</p>
-                <Switch aria-label="Run on a schedule" title={schedule.enabled ? "Turn off" : `Turn on. Each run ${eachRun}`} bind:checked={() => !!schedule.enabled, (enabled) => setSchedule({ enabled })} />
+                <Switch aria-label="Run on a schedule" title={schedule.enabled ? "Turn off" : "Turn on. Gets new jobs at the set time"} bind:checked={() => !!schedule.enabled, (enabled) => setSchedule({ enabled })} />
               </div>
-              {#if schedule.enabled && status.next_at && status.next_at < status.fetch_at}<p class={muted}>Too early for new jobs, so that run only matches waiting ones.</p>{/if}
+              {#if schedule.enabled && status.next_at && status.next_at < status.fetch_at}<p class={muted}>Too early for new jobs, so that run will be skipped.</p>{/if}
               {@render scheduleBody()}
             {/if}
           </Popover.Content>
@@ -1368,16 +1368,27 @@
     </div>
   </header>
 
-  {#if status.left && !status.running}<p role="status" class="text-sm {muted}">{status.left}.</p>{/if}
   {#if status.demo}<p class="rounded-lg bg-accent px-3 py-2 text-sm">These ads are made up.</p>{/if}
   {#snippet jobList()}
     <section class="flex h-full flex-col" aria-label="Job list">
-      <div class="mb-2 flex h-8 items-center gap-2 text-sm max-[359px]:text-xs" role="group" aria-label="Filters">
+      <div class="mb-2 flex h-8 items-center gap-2 text-sm max-[359px]:text-xs" role="group" aria-label="List and filters">
         <!-- shadcn-svelte's Scroll Area: https://shadcn-svelte.com/docs/components/scroll-area. type="auto": its bar shows whenever the pills don't fit, and only then.
              The bar hangs in the gap under the row, so it covers nothing and the height stays. The focus ring is inside the pills, as it would be cut off here -->
         <ScrollArea.Root type="auto" class="min-w-0">
         <ScrollArea.Viewport class="w-full" onwheel={wheelAcross}>
         <div class="flex w-max items-center gap-2">
+        <!-- which list, before the filters, as in Shopify's orders: https://help.shopify.com/en/manual/shopify-admin/productivity-tools/searching-filtering-views. It's a heading and not a pill, as it isn't a filter: it never turns pink, and the X doesn't change it. Twice the pills' gap sets it apart, not a line: https://v4-archive.patternfly.org/v4/design-guidelines/usage-and-behavior/toolbar. Always here, as it's the only way to another list -->
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger class="mr-2 flex h-8 shrink-0 items-center gap-1 rounded-md text-base font-semibold whitespace-nowrap outline-none hover:text-link focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset" title="Which jobs to show">{TABS[tab]}<ChevronDown class="size-4 shrink-0" aria-hidden="true" /></DropdownMenu.Trigger>
+          {#snippet lists()}
+            <DropdownMenu.RadioGroup bind:value={() => tab, (name) => ((tab = name), (shown = null))}>
+              {#each Object.entries(TABS).filter(([name]) => !["closed", "low"].includes(name) || tab === name || status.counts[name]) as [name, label]}
+                <DropdownMenu.RadioItem value={name} class={ROW}>{#snippet children({ checked })}{@render row(checked, label, status.counts[name] ?? 0)}{/snippet}</DropdownMenu.RadioItem>
+              {/each}
+            </DropdownMenu.RadioGroup>
+          {/snippet}
+          {@render floating(lists)}
+        </DropdownMenu.Root>
         {#each Object.entries(FILTERS) as [name, f]}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger class="flex h-8 shrink-0 items-center gap-1 rounded-full border pr-2 pl-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset whitespace-nowrap {picked(name).length ? "border-primary bg-primary/15 font-medium text-link" : "border-input hover:bg-foreground/5"}" title={f.label} aria-label={f.many || !picked(name).length ? pill(name) : `${f.label}: ${pill(name)}`}>{pill(name)}<ChevronDown class="size-3.5 shrink-0" aria-hidden="true" /></DropdownMenu.Trigger>
@@ -1417,31 +1428,27 @@
       <!-- one box: this row is its header and stays while the jobs scroll under it, as in GitHub's list of issues. It's as tall as the row and the gap under it were, so the jobs haven't moved -->
       <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card">
       {#if matching}{@render edge("Matching jobs to your resume", status.done / status.total)}{/if}
-      <!-- which list and how many, directly above the jobs, with the filters on top, as on Gmail's search page. Each kind looks different: the list's name is a heading, a filter is a round pill, an action is a button -->
-      <!-- while jobs are ticked, what can be done with them takes its place, as in Gmail. Pink is for one button: Match here, or else Get new jobs, when it can be pressed -->
+      <!-- how many jobs, or how many are ticked, and what can be done with them. Each kind looks different: the list's name is a heading, a filter is a round pill, an action is a button -->
+      <!-- Match and Skip are always here, greyed out until jobs are ticked, so people can see what the ticks are for: https://cloudscape.design/patterns/general/disabled-and-read-only-states/
+           They use aria-disabled then, as a button with disabled gets no hover text or focus. Pink is for one button: Match here, or else Get new jobs, when it can be pressed -->
       <div class="@container flex h-10 shrink-0 items-center gap-2 border-b pr-3 text-sm">
         {#if toReview}{@render tickMenu()}{/if}
         {#if tickedJobs.length}
           <span role="status" class="min-w-0 truncate font-medium tabular-nums">{tickedJobs.length} selected</span>
-          <div class="ml-auto flex shrink-0 items-center gap-2">
-            <Button size="sm" class="tabular-nums" title={status.running ? "Wait until this run ends" : matchTitle} disabled={status.demo || status.running || skipping || !matchable.length} onclick={matchTicked}>{@render ai()}{status.running ? "Busy" : matchLabel}</Button>
-            <Button variant="outline" size="sm" title="Move to Skipped" disabled={status.demo || skipping} onclick={skipTicked}>{#if skipping}{@render busy("Skipping…")}{:else}Skip{/if}</Button>
-          </div>
         {:else}
-        <!-- the number is beside the closed menu, so it's only in the menu for the other lists -->
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger class="flex h-8 shrink-0 items-center gap-1 rounded-md {toReview ? (matching ? "@max-[24rem]:ml-3" : "") : "ml-3"} text-base font-semibold outline-none hover:text-link focus-visible:ring-3 focus-visible:ring-ring/50" title="Which jobs to show">{TABS[tab]}<ChevronDown class="size-4" aria-hidden="true" /></DropdownMenu.Trigger>
-          {#snippet lists()}
-            <DropdownMenu.RadioGroup bind:value={() => tab, (name) => ((tab = name), (shown = null))}>
-              {#each Object.entries(TABS).filter(([name]) => !["closed", "low"].includes(name) || tab === name || status.counts[name]) as [name, label]}
-                <DropdownMenu.RadioItem value={name} class={ROW}>{#snippet children({ checked })}{@render row(checked, label, status.counts[name] ?? 0)}{/snippet}</DropdownMenu.RadioItem>
-              {/each}
-            </DropdownMenu.RadioGroup>
-          {/snippet}
-          {@render floating(lists)}
-        </DropdownMenu.Root>
         {#if matching}<span class="ml-auto flex items-center gap-2 whitespace-nowrap tabular-nums"><span role="status"><Spinner class="mr-1.5" />Matching {status.done} of {status.total}</span>{@render stop("xs")}</span>
-        {:else}<span class="ml-auto min-w-0 truncate {muted}">{filtered ? `${visible.length} of ` : ""}{jobs.length} job{jobs.length === 1 ? "" : "s"}</span>{/if}
+        {:else}
+          <!-- without room for all of it, the number wraps to a second line, which is hidden. The empty span is what stays on the first -->
+          <span class="flex h-5 min-w-0 flex-1 flex-wrap overflow-hidden {toReview ? "" : "ml-3"} {muted}"><span class="h-5 w-0"></span><span class="whitespace-nowrap">{filtered ? `${visible.length} of ` : ""}{jobs.length} job{jobs.length === 1 ? "" : "s"}</span></span>
+        {/if}
+        {/if}
+        {#if toReview && (tickedJobs.length || !matching)}
+          {@const idle = !tickedJobs.length && !skipping}
+          {@const grey = idle ? "cursor-not-allowed opacity-50 hover:bg-background active:not-aria-[haspopup]:translate-y-0 dark:hover:bg-input/30" : ""}
+          <div class="ml-auto flex shrink-0 items-center gap-2">
+            <Button variant={idle ? "outline" : "default"} size="sm" class="tabular-nums {grey}" title={idle ? "Tick jobs to match them" : status.running ? "Wait until this run ends" : matchTitle} aria-disabled={idle || undefined} disabled={!idle && (status.demo || status.running || skipping || !matchable.length)} onclick={() => idle || matchTicked()}>{@render ai()}{idle ? "Match" : status.running ? "Busy" : matchLabel}</Button>
+            <Button variant="outline" size="sm" class={grey} title={idle ? "Tick jobs to skip them" : "Move to Skipped"} aria-disabled={idle || undefined} disabled={!idle && (status.demo || skipping)} onclick={() => idle || skipTicked()}>{#if skipping}{@render busy("Skipping…")}{:else}Skip{/if}</Button>
+          </div>
         {/if}
       </div>
       <ul class="min-h-0 flex-1 divide-y overflow-auto" onscroll={() => (tip = null)}>

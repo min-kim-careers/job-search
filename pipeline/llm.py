@@ -468,11 +468,6 @@ def high(p):
     return next((f"{w['name'].lower()} is {w['used']:.0%} used" for w in json.loads(saved["note"]) if w["used"] >= HIGH and (w["resets"] or saved["time"] + 5 * 3600) > time.time()), "") if saved else ""
 
 
-def spent():
-    """Tokens used since the app started."""
-    return used["read"] + used["written"]
-
-
 def about():
     """What the dashboard shows about the AI in use. limits: how much of the plan was used at that time, or None if not known yet."""
     p = provider()

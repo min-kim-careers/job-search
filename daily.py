@@ -1,4 +1,4 @@
-"""The daily run: collect ads, apply the rules, then have the AI judge the best ones."""
+"""The daily run: collect ads, apply the rules and save them. Apart from it, and only when the owner asks: have the AI match jobs and write for them."""
 import json
 import math
 import os
@@ -19,10 +19,7 @@ MIN_HOURS = 20   # between collections: Himalayas only refreshes daily, and it p
 FULL = ("Company site", "Indeed", "Jobicy")  # sources with the whole ad
 SECONDS = {"Company sites": 60, "Himalayas": 10, "Jobicy": 10, "Adzuna": 200, "Alert emails": 25, "Indeed": 25}  # about how long each takes, for the progress bar
 MAX_JUDGED = 30  # ads checked when the owner asks for that
-# Getting new jobs also uses AI, so it's kept small, by hand or by the schedule:
-PRESS = 60_000     # tokens. Nothing more that uses AI is started if it would go over this
-AUTO_JUDGED = 10   # new ads checked straight after. The others wait until the owner asks
-PER_JOB = 3000     # tokens to check one, until the app has recorded its own
+PRESS = 60_000   # tokens. Getting new jobs only uses AI for connectors(), and both wait for different runs if they would go over this together
 INDEED_HOURS = 40  # so every second day: most of what it finds is there for weeks
 EMAIL_HOURS = 1    # between looks at the alert emails with Check emails
 EMPTY_HOURS = 64   # look for alert emails every third day if there were none last time, as looking costs about 26,000 tokens
@@ -34,13 +31,6 @@ queue = {}     # {id: its status when it was queued}: matches the owner asked fo
 stopper = threading.Event()  # ends the AI request that is running
 reports = []   # the last few finished matches, for the page to show as they end: see report()
 failed = {}    # {id: why its last match failed}
-
-
-def run():
-    """Get new jobs, then check the best ones: the button and the schedule both do this."""
-    start, began = llm.spent(), time.time()
-    db.clear_event("left")
-    judge_waiting(began if fetch() else 0, start + PRESS)
 
 
 def with_claude():
@@ -64,27 +54,16 @@ def connectors():
     return due
 
 
-def per_job():
-    return llm.uses(llm.provider(), llm.model()).get("batch") or PER_JOB
-
-
-def next_run():
-    """What getting new jobs would use now: tokens for the connectors, and how many new jobs would be checked."""
-    tokens = sum(connectors().values())
-    return {"alerts": tokens, "auto": 0 if llm.high(llm.provider()) else max(0, min(AUTO_JUDGED, (PRESS - tokens) // per_job()))}
-
-
 def fetch():
-    """True if it was time to."""
+    """Get new jobs: the button and the schedule both do this. It never matches them, as that uses the owner's plan."""
     if fetch_at():
-        return log(f"Not collecting: last done {db.hours_since('collect'):.0f} h ago, and {MIN_HOURS} h must pass", "warn")
+        return log(f"Too early for new jobs: last done {db.hours_since('collect'):.0f} h ago, and {MIN_HOURS} h must pass", "warn")
     step("Getting new jobs")
     db.set_event("collect")  # first, so a crash can't lead to collecting again too soon
     collect()
-    return True
 
 
-# The schedule can start a run at any time, but this still applies: a run that is too early only matches the jobs already saved.
+# The schedule can start a run at any time, but this still applies: a run that is too early does nothing.
 # That's why the page only says "Next run" at the end of its time bar if the schedule starts one as the wait ends
 def fetch_at():
     """When ads may be collected again, as a timestamp. 0 = now."""
@@ -215,7 +194,7 @@ def sort_out(net, found):
         new, removed = new + (not reason), removed + bool(reason)
     log(f"{len(ads)} ads found: {new} new to review, {removed} removed by the rules, {len(ads) - new - removed - filled} repeats", "ok")
     if filled:
-        log(f"Found the full ad for {filled} job(s) that had only part of it. They will be matched again", "ok")
+        log(f"Found the full ad for {filled} job(s) that had only part of it. They can be matched now", "ok")
     return new, removed
 
 
@@ -234,16 +213,14 @@ def add_full(job, ad, reason):
                  **({"status": "removed", "reason": reason, "decided_at": time.time()} if reason else {}))
 
 
-def judge_waiting(since=None, stop_at=None, ticked=()):
-    """ticked: ids of the jobs the owner ticked in the list, to match only those. since and stop_at: only for getting new jobs, which checks just the best ones found since then and stops at that many tokens."""
+def judge_waiting(ticked=()):
+    """Match the best waiting jobs, only when the owner asks. ticked: ids of the jobs they ticked in the list, to match only those."""
     if not llm.ready():
-        log(f"New jobs aren't matched to your resume: {llm.no_login()}", "error")
+        log(f"Can't match jobs: {llm.no_login()}", "error")
         return
-    if stop_at and (why := llm.high(llm.provider())):
-        return leave(f"New jobs are saved but not matched yet, as your {why}")
     before, finished = dict(llm.used), []
     try:
-        judge_new(since, stop_at, finished, ticked)
+        judge_new(finished, ticked)
     except llm.Busy as e:
         log(f"{llm.problem(e)}. The jobs are saved, and the rest can be matched later", "error")
     finally:
@@ -292,12 +269,6 @@ def unqueue(job_id):
         pending.remove(job_id)
 
 
-def leave(why):
-    """What a run left for later, for the page and the log."""
-    log(why)
-    db.set_event("left", why)
-
-
 def uncopy(job):
     """Take what a site that copies ads added out of a saved ad, before it's matched."""
     if rules.COPIED.search(job["full_text"] or "") and len(text := sources.clean_ad(job["full_text"], job["title"])) >= 100 and text != job["full_text"]:
@@ -305,14 +276,9 @@ def uncopy(job):
         store.update(job["id"], full_text=text)
 
 
-def judge_new(since=None, stop_at=None, finished=None, ticked=()):
+def judge_new(finished, ticked=()):
     """finished: a list to add the id of each matched job to."""
-    finished = [] if finished is None else finished
-    found = store.can_match(ticked) if ticked else store.to_judge(None)
-    if stop_at:
-        mine = rules.settings()
-        found = [j for j in found if j["found_at"] >= since and not rules.last_choice(j, mine)]
-    jobs = found[:max(0, min(AUTO_JUDGED, (stop_at - llm.spent()) // per_job())) if stop_at else MAX_JUDGED]
+    jobs = (store.can_match(ticked) if ticked else store.to_judge(None))[:MAX_JUDGED]
     log(f"The AI is matching {len(jobs)} job(s) to your resume" if jobs else "No jobs are waiting to be matched")
     done, missed = 0, []
     pending[:] = [j["id"] for j in jobs]
@@ -322,8 +288,6 @@ def judge_new(since=None, stop_at=None, finished=None, ticked=()):
         batch = [j for j in jobs[i:i + judge.BATCH] if j["id"] in pending]  # without those the owner took out
         if not batch:
             continue
-        if stop_at and i and llm.spent() + len(batch) * per_job() > stop_at:
-            break
         doing(i, len(jobs))
         step(f"Matching {i + 1} to {i + len(batch)} of {len(jobs)}" if len(jobs) > 1 else "Matching 1 job")
         for j in batch:
@@ -356,8 +320,6 @@ def judge_new(since=None, stop_at=None, finished=None, ticked=()):
         log(f"Matched {done} of {len(jobs)} to your resume", "ok")
     if missed:
         report(missed, failed[missed[0]])
-    if stop_at and len(found) > done:
-        leave(f"Matched the best {done} of {len(found)} new jobs, to save your AI plan. The rest are waiting" if jobs else f"{len(found)} new jobs are saved but not matched yet, as getting them used a lot of your plan")
 
 
 def save(job, a, model, **more):

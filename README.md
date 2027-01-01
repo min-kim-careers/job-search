@@ -1,6 +1,6 @@
 # Job Search Copilot
 
-Reading job ads takes hours, and most of them don't suit me. This app collects new ads, removes clear mismatches with plain rules, and has an AI compare the rest with my resume. I look at a short, sorted list and decide what to apply for. It never contacts an employer.
+Reading job ads takes hours, and most of them don't suit me. This app collects new ads, removes clear mismatches with plain rules, and has an AI compare the ones I pick with my resume. I look at a short, sorted list and decide what to apply for. It never contacts an employer.
 
 Apps like this already exist, but I didn't want to give my details to job search companies, and I like building my own tools. So I made one that fits how I look for work. It runs on a small PC at home, and my data is stored there. My resume only goes to the AI provider I choose, when it matches a job, writes for me or answers my questions about jobs. Its first live run took under 7 minutes and found 264 different jobs. Plain rules removed 154 of them before the AI read anything.
 
@@ -27,17 +27,17 @@ Apps like this already exist, but I didn't want to give my details to job search
 ## What it does
 
 - **Collects** jobs from 62 company job boards, Adzuna, Himalayas, Jobicy, Indeed, and SEEK and LinkedIn alert emails.
-- **Matches** each job to my resume, shows a percentage, and says what helps and what hurts.
+- **Matches** the jobs I pick to my resume, shows a percentage, and says what helps and what hurts.
 - **Writes**, only when I ask, a cover letter, a copy of my resume reworded for the job, and interview practice.
 - **Follows up:** it tracks what I applied for and when to send a message.
 - **Takes plain words:** I type things like "block this company" in a chat panel, and it does them.
-- **Runs on a schedule** if I turn it on, on the days and at the time I pick.
+- **Gets new jobs on a schedule** if I turn it on, on the days and at the time I pick.
 
 ```
 job sites and alert emails
   > rules remove clear mismatches
   > only part of the ad? code gives an estimate, without AI
-  > full ad? AI marks each requirement: met, partly met or missing
+  > full ad, and I ask for a match? AI marks each requirement: met, partly met or missing
   > code turns the marks into a match %
   > dashboard: apply or skip, then track it
 ```
@@ -48,7 +48,7 @@ job sites and alert emails
 
 <img src="screenshots/why.png" width="280" alt="The points behind an 85% match: main skills +10, job title and keywords +7, and so on. Every job starts at 50">
 
-**AI is used as little as possible.** Rules run first, no ad is read twice without a reason, and there is a limit on each run. Of 59 cut-off ads it was given, the AI couldn't judge 32, and only 3 were worth a look. So those ads no longer go to the AI. Plain code gives them an estimate until the full ad is known.
+**AI is used as little as possible.** Rules run first, new jobs are only matched when I ask, and no ad is read twice without a reason. Of 59 cut-off ads it was given, the AI couldn't judge 32, and only 3 were worth a look. So those ads no longer go to the AI. Plain code gives them an estimate until the full ad is known.
 
 **It checks what the AI writes.** A reworded resume line is dropped if it has a skill, number or name that my own line doesn't. I see each change beside the original. My name and contact details are never sent to the AI.
 
@@ -86,7 +86,7 @@ docker compose -f compose.dev.yml exec api python test_app.py demo
 DB_PATH=data/demo.db docker compose -f compose.dev.yml up -d
 ```
 
-There are 115 offline tests, which use made-up ads and contact nothing. They run with `docker compose -f compose.dev.yml exec api python test_app.py`.
+There are 113 offline tests, which use made-up ads and contact nothing. They run with `docker compose -f compose.dev.yml exec api python test_app.py`.
 
 <details>
 <summary><b>Use it for real</b></summary>

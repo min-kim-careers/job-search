@@ -57,7 +57,7 @@ def shared():
 def status():
     """The current run, counts, any problem, the next scheduled run, when new jobs were last fetched (0 = never), and when they can be again (0 = now)."""
     return runner.job | {"counts": store.counts(), "problem": runner.problem(), "problem_at": runner.problem_at(), "reports": daily.reports, "demo": DEMO, "matching": daily.matching, "queued": [*daily.pending, *daily.queue], "match_failed": daily.failed, "copy_site": {"words": rules.COPIED.pattern, "text": rules.COPY_SITE}, "shared": shared(), "waiting": store.waiting(), "batch": daily.MAX_JUDGED, "fetch_at": daily.fetch_at(), "fetched_at": got["time"] if (got := db.event("collect")) else 0, "emails": {"at": (at := daily.emails_at()), "text": last["note"] if at and (last := db.event("checked emails")) and db.hours_since("checked emails") < daily.EMAIL_HOURS else ""},
-                         "last": db.logs(1)[-1]["msg"] if runner.job["running"] else "", "next": f"{due:%a %d %b, %H:%M}" if (due := runner.next_run()) else "", "next_at": due.timestamp() if due else 0, "tally": store.tally(), "failed": runner.errors[0] if runner.errors else "", "result": result, "ai": llm.about(), "ais": llm.each(), **({"alerts": 0, "auto": daily.AUTO_JUDGED} if DEMO else daily.next_run()), "left": left["note"] if (left := db.event("left")) and db.hours_since("left") < 1 else "", "model": llm.model(), "models": llm.models(), "setup": first_time(), "adzuna": onboarding.adzuna(), "tests": {} if DEMO else tests(), "gemini": bool(llm.GEMINI.key) and not DEMO, "google": (signed["label"] if (signed := llm.GEMINI.google()) and not DEMO else ""), "mailbox": bool(onboarding.mailbox()) and not db.event("mail refused"), "claude_mail": daily.with_claude() and not DEMO, "indeed": {"on": bool(db.event("indeed on")), "can": llm.provider() is llm.CLAUDE and alerts.connected() and not DEMO}, "mail_address": mail[0] if (mail := onboarding.mailbox()) and not DEMO else "", "google_account": (llm.GEMINI.google() or {}).get("account", "") if not DEMO else "", "cv": cv.FILE.stat().st_mtime if cv.FILE.exists() and not DEMO else None}
+                         "last": db.logs(1)[-1]["msg"] if runner.job["running"] else "", "next": f"{due:%a %d %b, %H:%M}" if (due := runner.next_run()) else "", "next_at": due.timestamp() if due else 0, "tally": store.tally(), "failed": runner.errors[0] if runner.errors else "", "result": result, "ai": llm.about(), "ais": llm.each(), "alerts": 0 if DEMO else sum(daily.connectors().values()), "model": llm.model(), "models": llm.models(), "setup": first_time(), "adzuna": onboarding.adzuna(), "tests": {} if DEMO else tests(), "gemini": bool(llm.GEMINI.key) and not DEMO, "google": (signed["label"] if (signed := llm.GEMINI.google()) and not DEMO else ""), "mailbox": bool(onboarding.mailbox()) and not db.event("mail refused"), "claude_mail": daily.with_claude() and not DEMO, "indeed": {"on": bool(db.event("indeed on")), "can": llm.provider() is llm.CLAUDE and alerts.connected() and not DEMO}, "mail_address": mail[0] if (mail := onboarding.mailbox()) and not DEMO else "", "google_account": (llm.GEMINI.google() or {}).get("account", "") if not DEMO else "", "cv": cv.FILE.stat().st_mtime if cv.FILE.exists() and not DEMO else None}
 
 
 @app.get("/api/jobs")
@@ -440,8 +440,10 @@ def start(title, work, main=True):
 
 @app.post("/api/run")
 def run_now():
-    """Get new jobs, then check the best ones."""
-    return start("Get and match jobs", daily.run)
+    """Get new jobs. They aren't matched: that is /api/judge."""
+    if at := daily.fetch_at():
+        raise HTTPException(429, f"Too early for new jobs. Try again in {(at - time.time()) / 3600:.1f} hours")
+    return start("Get new jobs", daily.fetch)
 
 
 @app.post("/api/emails")
@@ -713,9 +715,7 @@ def ask(req: Message):
         # "ask": a ready-made question about the open job. It goes straight to the ad, which saves the request that works out what a message means
         reply, actions = ("", [{"do": "ask_ad", "jobs": [req.job], "old": "", "text": ""}]) if req.tag == "ask" and req.job else chat.understand(chat.SAY.get(req.tag, "") + req.text, req.job, [h.model_dump() for h in req.history])
         lines, chosen = [reply], [a["do"] for a in actions]
-        if "get_jobs" in chosen and "check_jobs" in chosen and not daily.fetch_at():  # one run does both: a second can't start during the first
-            actions = [a for a in actions if a["do"] != "check_jobs"]
-        if "full_ad" in chosen and "pack" in chosen:  # the same
+        if "full_ad" in chosen and "pack" in chosen:  # one run does both: a second can't start during the first
             actions = [a | {"do": "full_ad_and_pack"} if a["do"] == "full_ad" else a for a in actions if a["do"] != "pack"]
         for a in actions:
             try:
@@ -751,7 +751,7 @@ def act(a, message):
         if at := daily.fetch_at():
             raise ValueError(f"you can get new jobs in {(at - time.time()) / 3600:.1f} hours. The {daily.MIN_HOURS}-hour wait stops job sites blocking the app")
         run_now()
-        return "Getting new jobs, then matching the best ones to your resume. This takes a few minutes."
+        return "Getting new jobs. This takes a few minutes. Then tick the ones to match."
     if do == "check_jobs":
         if not store.waiting():
             raise ValueError("no jobs are waiting to be matched")
@@ -833,4 +833,4 @@ def act(a, message):
 
 
 if not DEMO:
-    threading.Thread(target=runner.run_schedule, args=(lambda: runner.start("Daily run", daily.run),), daemon=True).start()
+    threading.Thread(target=runner.run_schedule, args=(lambda: runner.start("Daily run", daily.fetch),), daemon=True).start()
