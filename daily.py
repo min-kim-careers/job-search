@@ -144,7 +144,7 @@ def collect(net=None):
             continue
         if by_claude:
             if name not in due:
-                log(f"{name}: left for a later run, to save your Claude plan" + (f". Your {why}" if (why := llm.high(llm.CLAUDE)) else ""))
+                log(f"{name}: left for a later run, to save your AI plan" + (f". Your {why}" if (why := llm.high(llm.CLAUDE)) else ""))
                 continue
             db.set_event(f"tried {name}")
         gap, days = db.hours_since(f"ok {name}") / 24, look_back(name)
@@ -234,8 +234,8 @@ def add_full(job, ad, reason):
                  **({"status": "removed", "reason": reason, "decided_at": time.time()} if reason else {}))
 
 
-def judge_waiting(since=None, stop_at=None, again=()):
-    """again: ids of jobs to match again instead, as their match is from an older resume. since and stop_at: only for getting new jobs, which checks just the best ones found since then and stops at that many tokens."""
+def judge_waiting(since=None, stop_at=None, again=(), ticked=()):
+    """ticked: ids of the jobs the owner ticked in the list, to match only those. again: ids of jobs to match again instead, as their match is from an older resume. since and stop_at: only for getting new jobs, which checks just the best ones found since then and stops at that many tokens."""
     if not llm.ready():
         log(f"New jobs aren't matched to your resume: {llm.no_login()}", "error")
         return
@@ -243,7 +243,7 @@ def judge_waiting(since=None, stop_at=None, again=()):
         return leave(f"New jobs are saved but not matched yet, as your {why}")
     before, finished = dict(llm.used), []
     try:
-        judge_new(since, stop_at, again, finished)
+        judge_new(since, stop_at, again, finished, ticked)
     except llm.Busy as e:
         log(f"{llm.problem(e)}. The jobs are saved, and the rest can be matched later", "error")
     finally:
@@ -252,7 +252,7 @@ def judge_waiting(since=None, stop_at=None, again=()):
         report(finished)
         requests, read, written = (llm.used[k] - before[k] for k in ("requests", "read", "written"))
         if requests:
-            log(f"{llm.name()} used {read:,} tokens reading and {written:,} writing, in {requests} request(s)")
+            log(f"The AI used {read:,} tokens reading and {written:,} writing, in {requests} request(s)")
 
 
 def ask_ai(jobs):
@@ -305,16 +305,16 @@ def uncopy(job):
         store.update(job["id"], full_text=text)
 
 
-def judge_new(since=None, stop_at=None, again=(), finished=None):
+def judge_new(since=None, stop_at=None, again=(), finished=None, ticked=()):
     """finished: a list to add the id of each matched job to."""
     finished = [] if finished is None else finished
-    found = store.old_matches(again) if again else store.to_judge(None)
+    found = [j for i in ticked if (j := store.get(i)) and store.ready(j)] if ticked else store.old_matches(again) if again else store.to_judge(None)
     if stop_at:
         mine = rules.settings()
         found = [j for j in found if j["found_at"] >= since and not rules.last_choice(j, mine)]
     jobs = found[:max(0, min(AUTO_JUDGED, (stop_at - llm.spent()) // per_job())) if stop_at else MAX_JUDGED]
-    log(f"{llm.name()} is matching {len(jobs)} job(s) to your resume" if jobs else "No jobs are waiting to be matched")
-    done = 0
+    log(f"The AI is matching {len(jobs)} job(s) to your resume" if jobs else "No jobs are waiting to be matched")
+    done, missed = 0, []
     pending[:] = [j["id"] for j in jobs]
     for i in range(0, len(jobs), judge.BATCH):
         wait(0)  # stops here if asked
@@ -348,10 +348,16 @@ def judge_new(since=None, stop_at=None, again=(), finished=None):
                 save(j, a, model, answer_cv=made_with)
                 done += 1
                 finished.append(j["id"])
+                failed.pop(j["id"], None)
+            elif ticked:  # the owner asked for this one, so it says why it has no score
+                failed[j["id"]] = f"The AI gave no answer. Try again"
+                missed.append(j["id"])
         matching.clear()
         log(f"Matched {done} of {len(jobs)} to your resume", "ok")
+    if missed:
+        report(missed, failed[missed[0]])
     if stop_at and len(found) > done:
-        leave(f"Matched the best {done} of {len(found)} new jobs, to save your {llm.provider().plan}. The rest are waiting" if jobs else f"{len(found)} new jobs are saved but not matched yet, as getting them used a lot of your plan")
+        leave(f"Matched the best {done} of {len(found)} new jobs, to save your AI plan. The rest are waiting" if jobs else f"{len(found)} new jobs are saved but not matched yet, as getting them used a lot of your plan")
 
 
 def save(job, a, model, **more):
@@ -392,7 +398,7 @@ def match_queue():
 
 def match_batch(was):
     """One request of match_queue(). was: {id: its status when it was queued}."""
-    jobs = [j for i in was if (j := store.get(i)) and j["status"] == was[i]]  # not one skipped or applied to since
+    jobs = [j for i in was if (j := store.get(i)) and j["status"] == was[i] and not judge.extract(j)]  # not one skipped or applied to since
     if not jobs:
         return
     step(f"Matching {len(jobs)} job{'' if len(jobs) == 1 else 's'}")
@@ -421,9 +427,9 @@ def match_batch(was):
             finished.append(j["id"])
             log(f"Matched {j['title']} ({j['company']}) to your resume again", "ok")
         else:
-            failed[j["id"]] = f"{llm.name()} gave no answer. Try again"
+            failed[j["id"]] = f"The AI gave no answer. Try again"
             report([j["id"]], failed[j["id"]])
-            log(f"{llm.name()} gave no answer for {j['title']}. Try again", "warn")
+            log(f"The AI gave no answer for {j['title']}. Try again", "warn")
     report(finished)
 
 

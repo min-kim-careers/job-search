@@ -55,7 +55,7 @@ class Overloaded(Busy):
 
 def problem(e):
     """What a Busy means, for the owner."""
-    return f"{e.who or name()} is busy or at its limit ({e})"
+    return f"{GEMINI.helper if e.who == GEMINI.helper else 'The AI'} is busy or at its limit ({e})"
 
 
 class Cancelled(Exception):
@@ -189,7 +189,7 @@ class Claude:
         self.keep_limits(done.stdout)
         reply = next((m for m in _messages(done.stdout) if m.get("type") == "result"), None)
         if not reply:
-            raise RuntimeError(f"Claude gave no usable answer: {done.stderr.strip()[:200] or "nothing came back"}")
+            raise RuntimeError(f"The AI gave no usable answer: {done.stderr.strip()[:200] or "nothing came back"}")
         each = (reply.get("modelUsage") or {}).values()
         count(model, sum(m.get(k, 0) for m in each for k in ("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens")), sum(m.get("outputTokens", 0) for m in each))
         if reply.get("is_error"):

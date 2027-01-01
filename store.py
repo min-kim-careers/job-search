@@ -51,10 +51,11 @@ def resumes():
 
 def old(job, now):
     """What was made with an older resume than now (resumes()) -> {"match", "letter", "cv"}. Nothing is redone by itself, as that uses the owner's plan.
-    An answer with verdict open doesn't count: the page shows an estimate instead, which always uses the current resume."""
+    An answer with verdict open doesn't count: the page shows an estimate instead, which always uses the current resume. Nor does one from part of an ad, as those aren't matched any more."""
+    import judge  # here, as it imports this file
     text, file = now
     is_old = lambda made: bool(text) and made is not None and made != text
-    return {"match": bool(job["answer"]) and job["verdict"] != "open" and is_old(job["answer_cv"]), "letter": bool(job["message"]) and is_old(job["message_cv"]),
+    return {"match": bool(job["answer"]) and job["verdict"] != "open" and not judge.extract(job) and is_old(job["answer_cv"]), "letter": bool(job["message"]) and is_old(job["message_cv"]),
             "cv": bool(job["cv"] and file) and job["cv"].get("file") != file}
 
 
@@ -62,6 +63,12 @@ def old_matches(ids):
     """The jobs among these, still to review, with a match from an older resume. In the same order."""
     now = resumes()
     return [j for i in ids if (j := get(i)) and j["status"] == "new" and old(j, now)["match"]]
+
+
+def ready(job):
+    """Can Match be used on this job when it's ticked in the list? To review, with the whole ad and no score yet. Verdict open only counts once the full ad was added. Weak ones and ones that failed before count too, as the owner picked them."""
+    import judge  # here, as it imports this file
+    return job["status"] == "new" and not judge.extract(job) and (not job["verdict"] or job["verdict"] == "open" and bool(job["full_text"]))
 
 
 def key(ad):
@@ -104,14 +111,14 @@ def add(ad, status="new", reason=""):
            [row.get(c, "") for c in COLUMNS] + [time.time()])
 
 
-TO_JUDGE = "status = 'new' AND (source NOT LIKE '% email' OR full_text IS NOT NULL) AND answer IS NULL AND tries < 3"
+TO_JUDGE = "status = 'new' AND (source != 'Adzuna' AND source NOT LIKE '% email' OR full_text IS NOT NULL) AND answer IS NULL AND tries < 3"
 
 
 def to_judge(limit):
-    """Jobs not judged yet: what the owner wants first (see rules.line), then whole ads before extracts, as those often can't be judged, then the best rule score. Weak ones are left out. Alert emails only have the title, so there's nothing to judge until the full ad is pasted."""
+    """Jobs not judged yet: what the owner wants first (see rules.line), then the best rule score. Weak ones are left out, and so are those with only part of their ad (see judge.extract)."""
     mine = rules.settings()
     jobs = [j for j in db.run(f"SELECT * FROM jobs WHERE {TO_JUDGE} ORDER BY points DESC, posted DESC") if j["full_text"] or not rules.weak(j, mine)]
-    return sorted(jobs, key=lambda j: (rules.line(j, mine), j["source"] == "Adzuna" and not j["full_text"], age(j) / 3 - j["points"]))[:limit]  # 3 days older costs one point
+    return sorted(jobs, key=lambda j: (rules.line(j, mine), age(j) / 3 - j["points"]))[:limit]  # 3 days older costs one point
 
 
 def age(job):
@@ -162,7 +169,7 @@ def _parsed(row):
 
 def _rough(job, mine):
     """A guess at the match for a job to review with only its title or part of its ad (see rules.rough), or None."""
-    if job["status"] != "new" or not (job["verdict"] == "open" or not job["verdict"] and job["source"].endswith(" email") and not rules.weak(job, mine)):
+    if job["status"] != "new" or not (job["verdict"] == "open" or not job["verdict"] and (job["source"] == "Adzuna" or job["source"].endswith(" email")) and not rules.weak(job, mine)):
         return None
     import judge  # here, as it imports this file
     # with the ad pasted but not matched yet (it's waiting, failed or was cancelled), the estimate from before stays, so its number and place in the list don't jump
@@ -188,7 +195,7 @@ def listing(status):
                                                  found_at, decided_at, full_text, text, answer, answer_cv, full_text IS NOT NULL AS has_full, keep,
                                                  (COALESCE(message, '') != '' OR pack IS NOT NULL OR cv IS NOT NULL) AS written FROM jobs WHERE status = ? ORDER BY {order} LIMIT 500""", ("new" if status == "low" else status,))]
     now = resumes()
-    jobs = [_row(j | {"old": status in ("new", "low") and old(j | {"message": "", "cv": None}, now)["match"], "rough": _rough(j, mine), "city": rules.city_of(j["place"], mine), "text": j["full_text"] or j["text"]}) for j in rows]
+    jobs = [_row(j | {"old": status in ("new", "low") and old(j | {"message": "", "cv": None}, now)["match"], "ready": ready(j), "rough": _rough(j, mine), "city": rules.city_of(j["place"], mine), "text": j["full_text"] or j["text"]}) for j in rows]
     if status == "applied":
         jobs = [j | {"progress": progress(j)} for j in jobs]
         return sorted(jobs, key=lambda j: j["progress"]["order"])

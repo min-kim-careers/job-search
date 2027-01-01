@@ -7,11 +7,20 @@ I use it for my own job search, on a small PC at home. Its first live run took u
 <table>
   <tr>
     <td width="75%"><img src="screenshots/dashboard.png" alt="Dashboard in dark mode: a list of jobs with a match percentage, and one open job with each requirement marked"></td>
-    <td width="25%"><img src="screenshots/phone.png" alt="The same job list on a phone"></td>
+    <td width="25%"><img src="screenshots/phone.png" alt="The job list on a phone, with three jobs ticked to match or skip together"></td>
   </tr>
 </table>
 
-*Made-up ads.*
+*Made-up ads. A dashed score with a question mark is an estimate, as only part of that ad is known.*
+
+<table>
+  <tr>
+    <td width="50%"><img src="screenshots/resume.png" alt="Reworded resume lines, with the new words highlighted and the old words crossed out"></td>
+    <td width="50%"><img src="screenshots/letter.png" alt="A short cover letter that says plainly what the applicant hasn't done"></td>
+  </tr>
+</table>
+
+*Left: every change to the resume is shown, to check before sending. Right: a cover letter. Both are for a made-up person.*
 
 **Stack:** Python, FastAPI, SQLite, Svelte 5, Tailwind, Docker Compose, Claude or Gemini
 
@@ -21,21 +30,25 @@ I use it for my own job search, on a small PC at home. Its first live run took u
 - **Matches** each job to my resume, shows a percentage, and says what helps and what hurts.
 - **Writes**, only when I ask, a cover letter, a copy of my resume reworded for the job, and interview practice.
 - **Follows up:** it tracks what I applied for and when to send a message.
-- **Takes plain words:** I type things like "block this company" in a box, and it does them.
+- **Takes plain words:** I type things like "block this company" in a chat panel, and it does them.
+- **Runs on a schedule** if I turn it on, on the days and at the time I pick.
 
 ```
 job sites and alert emails
   > rules remove clear mismatches
-  > AI marks each requirement: met, partly met or missing
+  > only part of the ad? code gives an estimate, without AI
+  > full ad? AI marks each requirement: met, partly met or missing
   > code turns the marks into a match %
   > dashboard: apply or skip, then track it
 ```
 
 ## The interesting parts
 
-**Code makes the decision, not the AI.** The AI only marks each requirement in a fixed format. Python works out the match and the order, so the result can be explained.
+**Code makes the decision, not the AI.** The AI only marks each requirement in a fixed format. Python works out the match and the order, so every score can be explained:
 
-**AI is used as little as possible.** Rules run first, no ad is read twice without a reason, and there is a limit on each run. A job with only part of its ad gets an estimate without any AI, shown with a question mark.
+<img src="screenshots/why.png" width="280" alt="The points behind an 85% match: main skills +10, job title and keywords +7, and so on. Every job starts at 50">
+
+**AI is used as little as possible.** Rules run first, no ad is read twice without a reason, and there is a limit on each run. Of 59 cut-off ads it was given, the AI couldn't judge 32, and only 3 were worth a look. So those ads no longer go to the AI. Plain code gives them an estimate until the full ad is known.
 
 **It checks what the AI writes.** A reworded resume line is dropped if it has a skill, number or name that my own line doesn't. I see each change beside the original. My name and contact details are never sent to the AI.
 
@@ -73,7 +86,7 @@ docker compose -f compose.dev.yml exec api python test_app.py demo
 DB_PATH=data/demo.db docker compose -f compose.dev.yml up -d
 ```
 
-The offline tests run with `docker compose -f compose.dev.yml exec api python test_app.py`.
+There are 115 offline tests, which use made-up ads and contact nothing. They run with `docker compose -f compose.dev.yml exec api python test_app.py`.
 
 <details>
 <summary><b>Use it for real</b></summary>

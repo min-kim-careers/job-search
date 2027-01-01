@@ -150,7 +150,7 @@ def add_job(req: Pasted):
         if llm.ready():
             daily.check_again(job_id)
         else:
-            result["text"] += f" {llm.name()} isn't available, so it isn't matched to your resume yet."
+            result["text"] += " The AI isn't available, so it isn't matched to your resume yet."
     return start("Add a job", work, main=False)
 
 
@@ -201,7 +201,7 @@ def save_wants(text):
     try:
         new, left_out = chat.read_wants(text.strip())
     except llm.Busy as e:
-        raise HTTPException(503, f"{llm.name()} is busy or at its limit ({e}). Nothing was changed. Try again later") from None
+        raise HTTPException(503, f"The AI is busy or at its limit ({e}). Nothing was changed. Try again later") from None
     except RuntimeError as e:
         raise HTTPException(502, f"{e}. Nothing was changed") from None
     old = rules.settings()
@@ -299,6 +299,8 @@ def check(job_id: int, req: Check):
         raise HTTPException(400, "That's too short to be a full ad")
     if not full:
         needs_ad(job)
+        if judge.extract(job):
+            raise HTTPException(400, "This is only the start of the ad. Paste the full ad first")
         if not DEMO:
             daily.uncopy(job)
     if DEMO or req.then and runner.job["running"]:
@@ -449,11 +451,16 @@ def check_emails():
 
 class Again(BaseModel):
     again: list[int] = Field([], max_length=500)
+    jobs: list[int] = Field([], max_length=500)
 
 
 @app.post("/api/judge")
 def judge_now(req: Again = Again()):
-    """Match the waiting jobs, or with again (job ids), the ones of those whose match is from an older resume. The best 30 at most."""
+    """Match the waiting jobs, or with jobs (ids), the ones of those that can be matched (store.ready()), or with again (ids), the ones whose match is from an older resume. 30 at most: the best, or the first ones given."""
+    if req.jobs:
+        if not any((j := store.get(i)) and store.ready(j) for i in req.jobs):
+            raise HTTPException(409, "None of these can be matched: they have a score or need the full ad")
+        return start("Match ticked jobs", lambda: daily.judge_waiting(ticked=req.jobs))
     return start("Match waiting jobs", lambda: daily.judge_waiting(again=req.again))
 
 
@@ -674,7 +681,7 @@ def draft_profile(req: Want):
     try:
         return {"profile": onboarding.draft(req.text)}
     except llm.Busy as e:
-        raise HTTPException(503, f"{llm.name()} is busy or at its limit ({e}). Try again later") from None
+        raise HTTPException(503, f"The AI is busy or at its limit ({e}). Try again later") from None
     except RuntimeError as e:
         raise HTTPException(502, str(e)) from None
     finally:
@@ -714,7 +721,7 @@ def ask(req: Message):
         show = next(([i for i in dict.fromkeys(a["jobs"]) if (j := store.get(i)) and j["status"] == "new"] for a in actions if a["do"] == "show"), None)
         return {"reply": "\n".join(line for line in lines if line) or "I didn't understand that. Say it another way", "show": show or None}
     except llm.Busy as e:
-        raise HTTPException(503, f"{llm.name()} is busy or at its limit ({e}). Buttons and search still work") from None
+        raise HTTPException(503, f"The AI is busy or at its limit ({e}). Buttons and search still work") from None
     except RuntimeError as e:
         raise HTTPException(502, str(e)) from None
     finally:

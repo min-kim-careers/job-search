@@ -172,8 +172,8 @@ DETAILS_SCHEMA = llm.easy(_object(title=TEXT, company=TEXT, place=TEXT))
 PREP_SCHEMA = _object(questions={"type": "array", "items": _object(question=TEXT, say=TEXT, proof=TEXT)}, ask={"type": "array", "items": TEXT})
 
 def extract(job):
-    """Adzuna sends only the start of an ad."""
-    return job["source"] == "Adzuna" and not job.get("full_text")
+    """Only part of the ad is known: Adzuna sends its start, and alert emails only the title. Never matched with AI, which could rarely judge one: it gets the estimate in rules.rough() until the full ad is there."""
+    return (job["source"] == "Adzuna" or job["source"].endswith(" email")) and not job.get("full_text")
 
 
 def _notes(jobs, heading, own=False):
@@ -232,7 +232,7 @@ def _two_steps(jobs):
     except Exception as e:  # whatever it was, the match goes on without it
         why = str(e) or type(e).__name__
     if why:
-        log(f"{llm.GEMINI.helper} couldn't read this ({why}), so {llm.name()} reads it too")
+        log(f"{llm.GEMINI.helper} couldn't read this ({why}), so the AI in use reads it too")
         return None
     # the ad goes along too, as the needs alone don't show what the work is like. They are numbered so the second AI only writes marks, not the text again: most of a match's tokens are written ones
     needs = "\n\n".join(f"<needs id={i}>\n" + "\n".join(f"{n}. {safe(m['need'])}{' (core)' if m['core'] else ''}" for n, m in enumerate(a["must_haves"], 1)) + "".join(f"\n{n}. {safe(text)} (nice)" for n, text in enumerate(a["nice"], len(a["must_haves"]) + 1)) + f"\nYears: {a['years']}\n</needs>" for i, a in read.items())
@@ -246,7 +246,9 @@ def _two_steps(jobs):
 
 
 def judge(jobs):
-    """-> ({job id: answer}, model). Ids it made up or repeated are ignored, and so are requirements whose quote isn't in the ad and rules that aren't in the feedback."""
+    """-> ({job id: answer}, model). Ids it made up or repeated are ignored, and so are requirements whose quote isn't in the ad and rules that aren't in the feedback. Jobs with only part of their ad are left out, whoever asks."""
+    if not (jobs := [j for j in jobs if not extract(j)]):
+        return {}, ""
     if not (done := llm.split() and _two_steps(jobs)):
         done = llm.ask(JUDGE + _profile() + _notes(jobs, NOTES), _ads_text(jobs), JUDGE_SCHEMA)
     answer, model = done
@@ -415,7 +417,7 @@ def _expected(a, job, stated):
     if not found and rules.JUNIOR.search(job["title"]) and rules.TECH.search(job["title"]) and rules.in_australia(job["place"], mine):
         found = rules.GRADUATE_IT, 0, ""
     if not found:
-        return a | {"guess": True, "note": f"{llm.name()}'s estimate of the median. Too few similar jobs in your lists state their pay"}
+        return a | {"guess": True, "note": "An AI estimate of the median. Too few similar jobs in your lists state their pay"}
     usual, count, place = found
     least = mine["pay"].get("tech" if rules.TECH.search(job["title"]) else "other", 0)
     note = f"Median of {count} similar jobs in {place} that state their pay" if count else "Official median for new IT graduates in 2025"

@@ -107,7 +107,7 @@ def tokens(result, kinds=("inputTokens", "cacheCreationInputTokens", "cacheReadI
 def split(*results):
     """Where the tokens went, for the log. Each step reads everything before it again, so that is counted apart."""
     again, written = (sum(tokens(r, (kind,)) for r in results) for kind in ("cacheReadInputTokens", "outputTokens"))
-    return f"Claude used {sum(map(tokens, results)):,} tokens: {again:,} read again, {written:,} written"
+    return f"The AI used {sum(map(tokens, results)):,} tokens: {again:,} read again, {written:,} written"
 
 
 def emails(net, days, out, log):
@@ -301,7 +301,7 @@ def indeed(net, days, out, log):
     results = [result]
     searches = [(places[asked["location"]], reply["result"]) for asked, reply in found if asked.get("location") in places and isinstance(reply.get("result"), str)]
     if not searches:
-        return log("Claude couldn't search Indeed. Check the Indeed connector in claude.ai, or log in again (see README)", "error")
+        return log("Couldn't search Indeed. Check the Indeed connector in claude.ai, or log in again (see README)", "error")
     (keys, _), cut_off, ads = store.known(), store.cut_off(), {}
     for place, text in searches:
         for part in text.split("**Job Title:**")[1:]:
@@ -357,11 +357,11 @@ def understand(output):
             emails[reply["id"]] = reply["plaintextBody"]
     answer = result.get("structured_output")
     if result.get("is_error") or answer is None:
-        return {"error": f"Claude couldn't read them: {str(result.get('result') or 'no answer')[:150]}"}
+        return {"error": f"The AI couldn't read them: {str(result.get('result') or 'no answer')[:150]}"}
     if not searched:
-        return {"error": "Claude couldn't search Gmail. Check the Gmail connector in claude.ai, or log in again (see README)"}
+        return {"error": "Couldn't search Gmail. Check the Gmail connector in claude.ai, or log in again (see README)"}
     if missed := len(listed - set(emails)):
-        return {"error": f"Claude read only {len(listed) - missed} of {len(listed)} alert emails"}
+        return {"error": f"The AI read only {len(listed) - missed} of {len(listed)} alert emails"}
     raw = " ".join(" ".join(emails.values()).split())
     ads = [ad for job in answer["jobs"] if (ad := checked(job, raw))]
     return {"ads": ads, "emails": len(emails), "dropped": len(answer["jobs"]) - len(ads), "tokens": tokens(result), "split": split(result)}
