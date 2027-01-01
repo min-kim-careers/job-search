@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import ssl
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -137,7 +138,7 @@ def mail(net, days, out, log):
     wait(0)  # stops here if asked
     read, missed = [], []
     try:
-        with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30) as box:
+        with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30, ssl_context=ssl.create_default_context()) as box:
             how, why = _open(box, address, password)
             if how == "refused":
                 db.set_event("mail refused")
@@ -249,7 +250,7 @@ def try_mailbox(address, password):
     """Whether the mailbox works: one read-only login that counts the last 30 days' alert emails, and reads the newest from each site and any forwarded ones. Saves nothing. -> ("ok", "part", "refused" or "untested", what to tell the owner)"""
     found, unread, since = {}, [], int(time.time() - 30 * 86400)
     try:
-        with imaplib.IMAP4_SSL("imap.gmail.com", timeout=15) as box:
+        with imaplib.IMAP4_SSL("imap.gmail.com", timeout=15, ssl_context=ssl.create_default_context()) as box:
             how, why = _open(box, address, password)
             if how:
                 return how, why
