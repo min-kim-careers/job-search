@@ -104,6 +104,7 @@
   }
   let form = $state("") // the one that is open
   let written = $state("") // what is in it
+  let unsent = {} // feedback that was typed but not saved: { id: the job's, text }
   let area = $state()
   let news = $state(null) // how the last thing written for a job went: { id, title, path, running, failed: why }
   let saving = $state(false) // the Word file is being made
@@ -114,6 +115,7 @@
   let cvText = $state("") // your resume, pasted
   let cvFile = $state(null) // or a Word file of it, chosen but not saved yet
   let cvSaved = $state("") // the text of the saved one, as the AI gets it
+  let cvAsk = $state("") // what replacing the resume does to the match scores, while it asks
   let smallEdit = $state(false) // the new one is nearly the same, so its match scores still count
   let replacing = $state(false) // the saved one is being replaced
   let pdf = $state("") // "reading" a PDF of it, or "read": its text is in cvText for you to check
@@ -502,9 +504,13 @@
     })
   function openForm(name) {
     form = name
-    written = ""
+    written = name === "feedback" && unsent.id === openId ? unsent.text : ""
     cut = null
     if (name) tick().then(() => area?.focus())
+  }
+  function closeFeedback() {
+    unsent = { id: openId, text: written }
+    openForm("")
   }
   const sendForm = () => {
     const text = written.trim()
@@ -514,6 +520,7 @@
       const id = openId, { title } = job
       const { reply } = await api("/ask", "POST", { text, tag: "feedback", job: id, history: [] })
       notice(reply.startsWith("Noted") ? { kind: "done", title: "Feedback saved", text: title } : { kind: "warning", title: reply })
+      unsent = {}
       openForm("")
       const found = await api(`/jobs/${id}`)
       if (id === openId) job = found
@@ -675,15 +682,20 @@
     replacing = smallEdit = false
   }
   // keep your resume in the app: a Word file, or its text
-  const saveCv = (body) =>
+  // small: true keeps the match scores, false doesn't. Without it, the app asks first if any would be marked old
+  const saveCv = (small = smallEdit || undefined) =>
     attempt(async () => {
-      const answer = await fetch(`/api/cv${smallEdit ? "?small=true" : ""}`, { method: "PUT", body })
-      if (!answer.ok) throw new Error((await answer.json()).detail ?? "Couldn't save that resume")
-      const made = await answer.json()
-      const first = status.setup
+      cvAsk = ""
+      const answer = await fetch(`/api/cv${small === undefined ? "" : `?small=${small}`}`, { method: "PUT", body: cvFile ?? cvText })
+      if (!answer.ok) {
+        const why = (await answer.json()).detail ?? "Couldn't save that resume"
+        if (answer.status === 409) return void (cvAsk = why)
+        throw new Error(why)
+      }
+      const first = !status.cv
       status = await api("/status")
       clearCv()
-      if (made.before && !first) offerKeep(made)
+      if (!first) notice({ kind: "done", title: "Resume replaced" })
       await showOld()
     })
   // which scores are from an older resume has changed
@@ -693,19 +705,6 @@
     if (!id) return
     const found = await api(`/jobs/${id}`)
     if (id === openId) job = found
-  }
-  // in case you forgot the tick box, like Gmail's Undo after sending. It can't be brought back, so it stays longer
-  let keepToast
-  function offerKeep({ before, now, old }) {
-    if (before !== now) toast.dismiss(keepToast) // it was about the resume before this one
-    const run = (e, close) =>
-      attempt(async () => {
-        await api("/cv/keep", "POST", { before, now })
-        close()
-        await showOld()
-      })
-    if (!old) notice({ kind: "done", title: "Resume replaced" })
-    else keepToast = notice({ kind: "done", title: "Resume replaced", text: `${old} score${old === 1 ? "" : "s"} marked Old resume`, action: { label: "Keep scores", title: "For a small edit: they still count", run } }, { duration: 20000 })
   }
   // a PDF's text goes in the box first, as it can come out wrong. Nothing is saved until you press Save
   const readPdf = (file) =>
@@ -1145,6 +1144,15 @@
   </Dialog.Root>
 {/snippet}
 
+{#snippet cvAskBody()}
+  <p>{cvAsk}</p>
+  <div class="flex flex-wrap justify-end gap-2">
+    <Button variant="outline" size="sm" title="Your saved resume stays" onclick={() => (cvAsk = "")}>Cancel</Button>
+    <Button variant="outline" size="sm" title="For a small edit: they still count" disabled={status.running} onclick={() => saveCv(true)}>Keep scores</Button>
+    <Button size="sm" title="Replaces it and marks them old" disabled={status.running} onclick={() => saveCv(false)}>Replace</Button>
+  </div>
+{/snippet}
+
 {#snippet cvBody()}
   <input type="file" accept=".docx,.pdf" class="hidden" bind:this={picker} onchange={(e) => (e.target.files[0] && pickCv(e.target.files[0]), (e.target.value = ""))} />
   {#if status.cv && !replacing}
@@ -1165,7 +1173,7 @@
     <div class="flex flex-wrap items-center justify-end gap-2"><span class="text-xs {muted}">Use a Word file to keep the layout.</span>
       <Button variant="outline" size="sm" title="Use a file instead of pasting" disabled={status.running || pdf === "reading"} onclick={() => picker.click()}>{#if pdf === "reading"}<Spinner plain />{/if}{pdf === "reading" ? "Reading it…" : "Choose Word or PDF"}</Button>
       {#if status.cv || cvFile}<Button variant="ghost" size="sm" title={status.cv ? "Keep the saved one" : "Don't use this file"} onclick={clearCv}>Cancel</Button>{/if}
-      <Button size="sm" title="Use this as your resume" disabled={status.running || !(cvFile || cvText.trim())} onclick={() => saveCv(cvFile ?? cvText)}>Save</Button>
+      <Button size="sm" title="Use this as your resume" disabled={status.running || !(cvFile || cvText.trim())} onclick={() => saveCv()}>Save</Button>
     </div>
   {/if}
 {/snippet}
@@ -1274,13 +1282,13 @@
     {@const f = FORMS[name]}
     {@const locked = name === "check" && (matchingHere || queuedHere)}
     {@const now = locked && pastedIn === job.id}
-    <form class="space-y-2 rounded-lg border p-3 text-sm" onsubmit={(e) => (e.preventDefault(), sendForm())}>
+    <form class="space-y-2 text-sm" onsubmit={(e) => (e.preventDefault(), sendForm())}>
       {#if f.help}<p class={muted}>{f.help}</p>{/if}
       {@render takenOut(true)}
       <textarea maxlength={f.max ?? 30000} aria-label={f.hint} placeholder={f.ad && job.copied ? "Paste the original ad" : f.hint} bind:value={written} bind:this={area} disabled={locked}
-        onkeydown={(e) => e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.preventDefault(), sendForm())}
+        onkeydown={(e) => (e.isComposing ? undefined : e.key === "Escape" && name === "feedback" ? closeFeedback() : e.key === "Enter" && !e.shiftKey && (e.preventDefault(), sendForm()))}
         class="{f.ad ? "h-72" : "h-28"} w-full resize-none rounded-lg border border-input bg-background px-3 py-1.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm disabled:cursor-not-allowed disabled:opacity-50"></textarea>
-      <div class="flex justify-end gap-2">{#if now}{@render cancel()}{/if}<Button class={now ? "disabled:opacity-100" : ""} title="{f.title}{f.ai ? `. ${uses(used.check)}` : ""}" type="submit" disabled={!written.trim() || locked}>{#if now}{@render matchState()}{:else}{#if f.ai}{@render ai()}{/if}{f.send}{/if}</Button></div>
+      <div class="flex justify-end gap-2">{#if now}{@render cancel()}{:else if name === "feedback"}<Button variant="ghost" title="Closes this and keeps your text" onclick={closeFeedback}>Cancel</Button>{/if}<Button class={now ? "disabled:opacity-100" : ""} title="{f.title}{f.ai ? `. ${uses(used.check)}` : ""}" type="submit" disabled={!written.trim() || locked}>{#if now}{@render matchState()}{:else}{#if f.ai}{@render ai()}{/if}{f.send}{/if}</Button></div>
     </form>
   {/if}
 {/snippet}
@@ -1306,6 +1314,8 @@
 {#if adding}{@render dialog("Add a job", () => (adding = false), addBody, true)}{/if}
 {#if uncopied}{@render dialog("Copy this yourself", () => (uncopied = ""), uncopiedBody, true)}{/if}
 {#if status.setup}<Setup {status} {api} {copy} {copied} {error} cv={cvBody} {done} />{/if}
+<!-- after Settings and the setup, so it's on top of them -->
+{#if cvAsk}{@render dialog("Replace your resume?", () => (cvAsk = ""), cvAskBody)}{/if}
 
 {#if tip}<div class="pointer-events-none fixed z-50 rounded-lg border bg-popover px-2.5 py-1.5 text-sm shadow-lg" style:right="{tip.right}px" style:top="{tip.top}px" aria-hidden="true">{tip.text}</div>{/if}
 <Sidebar.Provider bind:open={askOpen}>
@@ -1597,21 +1607,18 @@
               {:else}<span>{SOURCES[job.source] ?? job.source}</span>{/if}
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <Button variant="secondary" size="sm" title="Later matching uses it" disabled={status.demo} aria-expanded={form === "feedback"} onclick={() => openForm(form === "feedback" ? "" : "feedback")}>Give feedback</Button>
+              <Button variant="secondary" size="sm" title="Later matching uses it" disabled={status.demo} aria-expanded={form === "feedback"} onclick={() => (form === "feedback" ? closeFeedback() : openForm("feedback"))}>Give feedback</Button>
               {#if !job.company.includes("not named")}<Button variant="secondary" size="sm" title="Hide its jobs. You confirm it below" disabled={status.demo} onclick={() => use("block", job.company)}>Block company</Button>{/if}
             </div>
           </div>
           {@render jobForm("feedback")}
         </div>
-        <!-- stays in view while you read -->
-        <div class="sticky -bottom-4 -mx-4 mt-4 -mb-4 flex gap-2 border-t bg-card px-4 py-3">
-          {#if toReview}
-            <Button title="Move to Applied. Nothing is sent" onclick={() => decide("applied")}>I applied</Button>
-            <Button variant="outline" title="Move to Skipped" onclick={() => decide("skipped")}>Skip</Button>
-          {/if}
-          {#if tab !== "new"}
-            <Button variant="outline" title="Back to To review, and it stays there" onclick={() => decide("new")}>Move to review</Button>
-          {/if}
+        <!-- stays in view while you read. Side by side with the list, the buttons are on the right with the main one last. On a phone they start from the left with it first -->
+        {#snippet applied()}{#if toReview}<Button title="Move to Applied. Nothing is sent" onclick={() => decide("applied")}>I applied</Button>{/if}{/snippet}
+        {#snippet skip()}{#if toReview}<Button variant="outline" title="Move to Skipped" onclick={() => decide("skipped")}>Skip</Button>{/if}{/snippet}
+        {#snippet review()}{#if tab !== "new"}<Button variant="outline" title="Back to To review, and it stays there" onclick={() => decide("new")}>Move to review</Button>{/if}{/snippet}
+        <div class="sticky -bottom-4 -mx-4 mt-4 -mb-4 flex gap-2 border-t bg-card px-4 py-3 md:justify-end">
+          {#each wide.current ? [review, skip, applied] : [applied, skip, review] as button}{@render button()}{/each}
         </div>
         </div>
       {:else}

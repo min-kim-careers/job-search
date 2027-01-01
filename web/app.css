@@ -118,6 +118,19 @@
   background-image: linear-gradient(to right, var(--primary), var(--primary-end));
 }
 
+/* shadcn's hover colours hardly show on these backgrounds, and the fade hides the main button's. Plain buttons are named by a class only they have: ghost, then outline */
+@media (hover: hover) {
+  [data-slot="button"]:is(.dark\:hover\:bg-muted\/50, .dark\:hover\:bg-input\/50):hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--foreground) 15%, transparent);
+  }
+  [data-slot="button"].bg-secondary:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--secondary), var(--foreground) 15%);
+  }
+  [data-slot="button"].bg-primary:hover:not(:disabled) {
+    background-image: linear-gradient(to right, color-mix(in oklab, var(--primary), white 20%), color-mix(in oklab, var(--primary-end), white 20%));
+  }
+}
+
 /* whatever floats over the page: a clearer edge and a shadow, and hover colours that still show on it */
 .bg-popover {
   --border: oklch(0.84 0.02 305);
@@ -133,11 +146,6 @@
 }
 option {
   background-color: var(--popover);
-}
-
-/* a pop-up's button also works while a window is open, which turns the mouse off for the rest of the page */
-[data-sonner-toast] {
-  pointer-events: auto;
 }
 
 /* a greyed out button still shows its description when you point at it */

@@ -385,35 +385,20 @@ def saved_cv():
 
 
 @app.put("/api/cv")
-async def save_cv(request: Request, small: bool = False):
-    """Keep the owner's resume: a Word file, or its text. Its words, without the name and contact details, is what the AI compares jobs with. small: only a small edit, so scores made with the one it replaces still count.
-    before and now: the two resumes' keys, for /api/cv/keep. old: how many scores this marked as old."""
+async def save_cv(request: Request, small: bool | None = None):
+    """Keep the owner's resume: a Word file, or its text. Its words, without the name and contact details, is what the AI compares jobs with. small: only a small edit, so scores made with the one it replaces still count. Without small, it saves nothing if scores would be marked old, and says how many (409)."""
     data = await request.body()
     if DEMO or len(data) > 5_000_000:
         raise HTTPException(400, "Not in the demo" if DEMO else "That file is too big")
     try:
         before = judge.resume_key()
+        if small is None and cv.key(cv.read(data)[1].encode()) != before and (n := store.current_scores()):
+            raise HTTPException(409, f"{n} match score{'' if n == 1 else 's'} will be marked Old resume.")
         judge.RESUME.write_text(cv.save(data))
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     if small:
         store.keep_matches(before)
-    now = judge.resume_key()
-    return {"before": before, "now": now, "old": store.marked_old(before) if before != now else 0}
-
-
-class Replaced(BaseModel):
-    before: str = Field(min_length=1, max_length=100)
-    now: str = Field(max_length=100)
-
-
-@app.post("/api/cv/keep")
-def keep_scores(req: Replaced):
-    """It was only a small edit after all: the same as small in save_cv(), just after. Not once the resume was replaced again."""
-    can_save()
-    if req.now != judge.resume_key():
-        raise HTTPException(409, "Your resume was replaced again since")
-    store.keep_matches(req.before)
 
 
 @app.post("/api/cv/pdf")

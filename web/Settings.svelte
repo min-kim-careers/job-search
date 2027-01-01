@@ -118,7 +118,7 @@
 <Dialog.Root bind:open={() => true, (open) => open || leave()}>
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 z-40 bg-black/60" />
-    <Dialog.Content class="fixed top-1/2 left-1/2 z-50 flex h-[min(85dvh,38rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-popover font-sans text-sm shadow-lg outline-none" onInteractOutside={(e) => e.target.closest?.("[data-sonner-toaster]") && e.preventDefault()}>
+    <Dialog.Content class="fixed top-1/2 left-1/2 z-50 flex h-[min(85dvh,38rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-popover font-sans text-sm shadow-lg outline-none">
       <div class="flex items-center justify-between border-b px-4 py-2"><Dialog.Title class="text-base font-semibold">Settings</Dialog.Title><Button variant="ghost" size="sm" title="Close" aria-label="Close" onclick={leave}>✕</Button></div>
       {#if leaving && left.length}
         <div role="alert" class="flex flex-wrap items-center gap-2 border-b bg-warning/12 px-4 py-2"><span class="mr-auto">Not saved: {left.map((name) => SECTIONS[name]).join(", ")}</span>

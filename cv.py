@@ -160,8 +160,8 @@ def tidy(text):
     return "\n".join(found)
 
 
-def save(data):
-    """Keep this as the resume: a Word file, or its text. Returns its text for the AI, without the name and contact details."""
+def read(data):
+    """A resume, as a Word file or its text -> (the Word file, its text for the AI, without the name and contact details). Saves nothing."""
     if data[:5] == b"%PDF-":
         raise ValueError("That's a PDF. Read its text first (POST /api/cv/pdf), check it, then save the text")
     if data[:2] != b"PK":
@@ -175,10 +175,16 @@ def save(data):
         raise ValueError("That isn't a Word file (.docx). You can paste the text instead") from None
     if sum(line["kind"] == "bullet" for line in found) < 3:
         raise ValueError("Couldn't read that resume. It needs headings like Experience, and bullet points (•) under the jobs")
+    rights = [bit.strip() for text in top for bit in re.split(r"[|·•\t]", text) if re.fullmatch(r"\s*[A-Za-z ]{0,25}(citizen|permanent resident)\s*", bit, re.I)][:1]
+    return data, "\n".join(rights + [("• " if line["kind"] == "bullet" else "") + line["text"].replace("\t", " ") for line in found])
+
+
+def save(data):
+    """Keep this as the resume: a Word file, or its text. Returns its text for the AI."""
+    data, text = read(data)
     FILE.touch(0o600)  # it has contact details
     FILE.write_bytes(data)
-    rights = [bit.strip() for text in top for bit in re.split(r"[|·•\t]", text) if re.fullmatch(r"\s*[A-Za-z ]{0,25}(citizen|permanent resident)\s*", bit, re.I)][:1]
-    return "\n".join(rights + [("• " if line["kind"] == "bullet" else "") + line["text"].replace("\t", " ") for line in found])
+    return text
 
 
 def key(data):

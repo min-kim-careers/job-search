@@ -65,9 +65,11 @@ def can_match(ids):
     return [j for i in ids if (j := get(i)) and (ready(j) or j["status"] == "new" and old(j, now)["match"])]
 
 
-def marked_old(before):
-    """How many scores in To review and Low match are marked Old resume and were made with that one (its judge.resume_key)."""
-    return sum(j["old"] and j["answer_cv"] == before for status in ("new", "low") for j in listing(status)) if before else 0
+def current_scores():
+    """How many scores in To review and Low match were made with the resume the AI gets now, so a new one would mark them Old resume."""
+    now = resumes()[0]
+    rows = db.run("SELECT * FROM jobs WHERE status = 'new' AND answer_cv = ?", (now,)) if now else []
+    return sum(old(_parsed(r), ("another", ""))["match"] for r in rows)
 
 
 def keep_matches(before):
