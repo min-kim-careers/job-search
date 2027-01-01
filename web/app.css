@@ -28,7 +28,6 @@
   --primary: oklch(0.42 0.135 325);
   --primary-end: oklch(0.42 0.135 325);
   --link: oklch(0.42 0.135 325);
-  --link-inverse: #ffa3c7; /* on the undo bar, which has the text colour behind it */
   --primary-foreground: oklch(0.985 0.005 320);
   --secondary: oklch(0.93 0.014 310);
   --secondary-foreground: oklch(0.24 0.03 305);
@@ -56,7 +55,6 @@
     --primary-end: #fbaa70;
     --primary-foreground: #1c1230;
     --link: #ffa3c7;
-    --link-inverse: oklch(0.42 0.135 325);
     --secondary: #4a3073;
     --secondary-foreground: #fff3ee;
     --muted: #36245a;
@@ -135,6 +133,11 @@
 }
 option {
   background-color: var(--popover);
+}
+
+/* a pop-up's button also works while a window is open, which turns the mouse off for the rest of the page */
+[data-sonner-toast] {
+  pointer-events: auto;
 }
 
 /* a greyed out button still shows its description when you point at it */

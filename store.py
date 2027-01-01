@@ -59,14 +59,26 @@ def old(job, now):
             "cv": bool(job["cv"] and file) and job["cv"].get("file") != file}
 
 
-def old_matches(ids):
-    """The jobs among these, still to review, with a match from an older resume. In the same order."""
+def can_match(ids):
+    """The jobs among these that Match can be used on when they're ticked in the list: ready(), or with a score from an older resume. In the same order."""
     now = resumes()
-    return [j for i in ids if (j := get(i)) and j["status"] == "new" and old(j, now)["match"]]
+    return [j for i in ids if (j := get(i)) and (ready(j) or j["status"] == "new" and old(j, now)["match"])]
+
+
+def marked_old(before):
+    """How many scores in To review and Low match are marked Old resume and were made with that one (its judge.resume_key)."""
+    return sum(j["old"] and j["answer_cv"] == before for status in ("new", "low") for j in listing(status)) if before else 0
+
+
+def keep_matches(before):
+    """After a small edit of the resume: matches made with the one before (its judge.resume_key) count as made with the new one. Those from older ones stay old, and so do letters."""
+    import judge  # here, as it imports this file
+    if before:
+        db.run("UPDATE jobs SET answer_cv = ? WHERE answer_cv = ?", (judge.resume_key(), before))
 
 
 def ready(job):
-    """Can Match be used on this job when it's ticked in the list? To review, with the whole ad and no score yet. Verdict open only counts once the full ad was added. Weak ones and ones that failed before count too, as the owner picked them."""
+    """Is this job waiting for its first score? To review, with the whole ad and no score yet. Verdict open only counts once the full ad was added. Weak ones and ones that failed before count too, as the owner picked them."""
     import judge  # here, as it imports this file
     return job["status"] == "new" and not judge.extract(job) and (not job["verdict"] or job["verdict"] == "open" and bool(job["full_text"]))
 

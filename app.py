@@ -385,15 +385,35 @@ def saved_cv():
 
 
 @app.put("/api/cv")
-async def save_cv(request: Request):
-    """Keep the owner's resume: a Word file, or its text. Its words, without the name and contact details, is what the AI compares jobs with."""
+async def save_cv(request: Request, small: bool = False):
+    """Keep the owner's resume: a Word file, or its text. Its words, without the name and contact details, is what the AI compares jobs with. small: only a small edit, so scores made with the one it replaces still count.
+    before and now: the two resumes' keys, for /api/cv/keep. old: how many scores this marked as old."""
     data = await request.body()
     if DEMO or len(data) > 5_000_000:
         raise HTTPException(400, "Not in the demo" if DEMO else "That file is too big")
     try:
+        before = judge.resume_key()
         judge.RESUME.write_text(cv.save(data))
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
+    if small:
+        store.keep_matches(before)
+    now = judge.resume_key()
+    return {"before": before, "now": now, "old": store.marked_old(before) if before != now else 0}
+
+
+class Replaced(BaseModel):
+    before: str = Field(min_length=1, max_length=100)
+    now: str = Field(max_length=100)
+
+
+@app.post("/api/cv/keep")
+def keep_scores(req: Replaced):
+    """It was only a small edit after all: the same as small in save_cv(), just after. Not once the resume was replaced again."""
+    can_save()
+    if req.now != judge.resume_key():
+        raise HTTPException(409, "Your resume was replaced again since")
+    store.keep_matches(req.before)
 
 
 @app.post("/api/cv/pdf")
@@ -449,19 +469,18 @@ def check_emails():
     return start("Check emails", daily.check_emails, main=False)
 
 
-class Again(BaseModel):
-    again: list[int] = Field([], max_length=500)
+class Ticked(BaseModel):
     jobs: list[int] = Field([], max_length=500)
 
 
 @app.post("/api/judge")
-def judge_now(req: Again = Again()):
-    """Match the waiting jobs, or with jobs (ids), the ones of those that can be matched (store.ready()), or with again (ids), the ones whose match is from an older resume. 30 at most: the best, or the first ones given."""
+def judge_now(req: Ticked = Ticked()):
+    """Match the waiting jobs, or with jobs (ids), the ones of those that can be matched (store.can_match()). 30 at most: the best, or the first ones given."""
     if req.jobs:
-        if not any((j := store.get(i)) and store.ready(j) for i in req.jobs):
-            raise HTTPException(409, "None of these can be matched: they have a score or need the full ad")
+        if not store.can_match(req.jobs):
+            raise HTTPException(409, "None of these can be matched: they have a score from this resume or need the full ad")
         return start("Match ticked jobs", lambda: daily.judge_waiting(ticked=req.jobs))
-    return start("Match waiting jobs", lambda: daily.judge_waiting(again=req.again))
+    return start("Match waiting jobs", daily.judge_waiting)
 
 
 @app.post("/api/stop")

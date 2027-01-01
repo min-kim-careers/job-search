@@ -54,11 +54,10 @@
   let job = $state(null) // that job in full
   let shown = $state(null) // job numbers Claude was asked to show, in order. null = all
   let status = $state({ counts: {} })
-  let undo = $state.raw(null) // last decision: { id, was, at, open, text, left }, with ids in place of id for several. left: milliseconds until its bar goes
   let ticked = $state.raw(new Set()) // ids of the jobs ticked in the list
+  let tickMenuOpen = $state(false) // its hover text would cover the open menu
   let lastTick = null // where a Shift-click starts
   let skipping = $state(false) // the ticked jobs are being skipped
-  let held = $state(false) // the mouse or keyboard is on that bar, so its time is stopped
   let error = $state("")
   let said = $state([]) // what you asked and what the app answered: { you, app }
   let typed = $state("")
@@ -79,7 +78,7 @@
   const uses = (n) => `Uses AI${amount(n)}`
   const used = $derived(status.ai?.uses ?? {}) // { what it does: tokens }. batch: for each job
   const getting = $derived(status.running && status.step === "Getting new jobs") // the step's name in daily.py
-  const otherRun = $derived(status.running && !getting && !checking && !matching && !matchingOld && !busyWith && !matchIds(status).length) // one whose progress shows nowhere else, so it's in the top bar
+  const otherRun = $derived(status.running && !getting && !checking && !matching && !busyWith && !matchIds(status).length) // one whose progress shows nowhere else, so it's in the top bar
   const matching = $derived(status.running && status.total > 0) // several jobs to the resume
   // while a button's work runs, that button shows it, in the same spot (see busy()), and nothing else does
   const busyWith = $derived(status.running && news?.running && news.id === openId ? news.path : "") // what the open job waits for: pack, cv or prep
@@ -88,8 +87,6 @@
   const matchingHere = $derived(!!openId && !!status.matching?.includes(openId)) // the open one
   const queuedHere = $derived(!matchingHere && !!openId && !!status.queued?.includes(openId))
   let pastedIn = $state(null) // the job whose full ad was just sent, and is still in its box
-  let redoing = $state(false) // the last run of several was started with the list's Match again
-  const matchingOld = $derived(status.running && redoing)
   const checking = $derived(status.running && status.step === "Checking emails") // the same
   const WAIT = "Waits 20 hours so job sites don't block you."
   // no amount here, as it varies too much from run to run
@@ -108,14 +105,16 @@
   let form = $state("") // the one that is open
   let written = $state("") // what is in it
   let area = $state()
-  let news = $state(null) // how the last thing done in a job went: { id, at, path, text, running, failed }. at: the part of the panel it belongs to
+  let news = $state(null) // how the last thing written for a job went: { id, title, path, running, failed: why }
   let saving = $state(false) // the Word file is being made
   let doc = $state("") // the one that is open: letter, cv or answers
   const DOCS = { letter: { name: "Cover letter", path: "pack" }, cv: { name: "Resume", path: "cv" }, answers: { name: "Form answers", path: "pack" } }
+  const WRITTEN = { pack: "Cover letter", cv: "Resume", prep: "Interview practice" } // by the path that writes it
   const unsure = (a) => a.guess || a.answer.includes("Decide this yourself") // the second: from before every answer was filled in
   let cvText = $state("") // your resume, pasted
   let cvFile = $state(null) // or a Word file of it, chosen but not saved yet
   let cvSaved = $state("") // the text of the saved one, as the AI gets it
+  let smallEdit = $state(false) // the new one is nearly the same, so its match scores still count
   let replacing = $state(false) // the saved one is being replaced
   let pdf = $state("") // "reading" a PDF of it, or "read": its text is in cvText for you to check
   let picker = $state() // the hidden file input for it
@@ -139,7 +138,6 @@
   let opening = null // job to open once its tab has loaded
   const cutOff = $derived(!!job && !job.full_text && (job.source === "Adzuna" || job.source.endsWith(" email"))) // only part of the ad is known
   const shownForm = $derived(form || ((cutOff || job?.copied || ((matchingHere || queuedHere) && pastedIn === openId)) && !status.demo ? "check" : "")) // the box to show: with no full ad, the one to paste it in is always there
-  const oldOnes = $derived(toReview ? visible.filter((j) => j.old).slice(0, status.batch ?? 0) : []) // in the shown list, with a match from an older resume: as many as one run does
   const redo = $derived(toReview && job?.old ? job.old : {}) // what is old in the open job. Not once applied: what was sent stays as it is
   const isCopy = (text) => !!status.copy_site && new RegExp(status.copy_site.words, "i").test(text) // still has text that a site that copies ads added
   const copyHere = $derived(shownForm === "check" && written.trim() ? isCopy(written) : !!job?.copied) // the pasted ad, or else the saved one
@@ -192,8 +190,22 @@
 
   // ticking jobs, as in Gmail's inbox. Only ticked jobs that are in the shown list count, and another list or filter clears them, so nothing happens to a job you can't see
   const tickedJobs = $derived(toReview ? visible.filter((j) => ticked.has(j.id)) : [])
-  const canMatch = (j) => j.ready && !matchIds(status).includes(j.id) // ready: see ready() in store.py
+  const canMatch = (j) => (j.ready || j.old) && !matchIds(status).includes(j.id) // see can_match() in store.py. old: its score is from an older resume
   const matchable = $derived(tickedJobs.filter(canMatch).slice(0, status.batch ?? 0)) // as many as one run does
+  const matchIn = $derived(new Set(matchable.map((j) => j.id)))
+  // Match leaves this job out, ticked or not, as its full ad isn't saved. Its row says "Full ad missing"
+  function needsAd(j) {
+    if (canMatch(j) || matchIds(status).includes(j.id)) return false
+    const part = !j.has_full && !j.full_text && (j.source === "Adzuna" || j.source.endsWith(" email")) // as extract() in judge.py
+    return !j.verdict || j.verdict === "open" || part
+  }
+  // why Match leaves a ticked job out, or "". Its tick is green then, as Skip still works on it, so there are as many pink ticks as the button says
+  function leftOut(j) {
+    if (!ticked.has(j.id) || matchIn.has(j.id)) return ""
+    if (canMatch(j)) return `Over the limit of ${status.batch} for one go`
+    if (matchIds(status).includes(j.id)) return "Already matching"
+    return needsAd(j) ? "Needs the full ad to match" : "Already matched"
+  }
   const untick = () => ((ticked = new Set()), (lastTick = null))
   const tickAll = (list) => ((ticked = new Set(list.map((j) => j.id))), (lastTick = null))
   $effect(() => {
@@ -210,7 +222,7 @@
   }
   // on the button: how many will run, or why none can
   const matchLabel = $derived(matchable.length ? `Match ${matchable.length}${matchable.length < tickedJobs.length ? ` of ${tickedJobs.length}` : ""}` : tickedJobs.some((j) => matchIds(status).includes(j.id)) ? "Already matching" : tickedJobs.every(hasScore) ? "Already matched" : tickedJobs.some(hasScore) ? "None to match" : "Needs full ad")
-  const matchTitle = $derived(!matchable.length ? "Only jobs with the full ad and no score can be matched" : `${matchable.length === tickedJobs.length ? "" : tickedJobs.filter(canMatch).length > matchable.length ? `At most ${status.batch} a run. ` : "Leaves out jobs with a score or without the full ad. "}${uses((used.batch ?? 0) * matchable.length)}`)
+  const matchTitle = $derived(!matchable.length ? "Needs the full ad, and no score from your current resume" : `${matchable.length === tickedJobs.length ? "" : tickedJobs.filter(canMatch).length > matchable.length ? `At most ${status.batch} a run. ` : "Leaves out jobs already matched or without the full ad. "}${uses((used.batch ?? 0) * matchable.length)}`)
   const matchTicked = async () => {
     await run(`Match ${matchable.length} job${matchable.length === 1 ? "" : "s"}`, "/judge", { jobs: matchable.map((j) => j.id) })
     if (!error) untick()
@@ -233,7 +245,8 @@
     }
   }
 
-  // problems are shown in a toast, which goes by itself. An open window or the setup shows its own error, beside what caused it
+  // every alert is a toast that goes by itself, and several stack, as in https://sonner.emilkowal.ski. Notice.svelte draws it: kind is done, warning or error (the default).
+  // An open window or the setup shows its own error, beside what caused it
   const LOST = "Can't reach the app"
   const notice = (componentProps, more = {}) => toast.custom(Notice, { ...more, componentProps })
   $effect(() => {
@@ -251,7 +264,7 @@
     const { problem, problem_at: at } = status
     if (!problem || !at || localStorage.problemSeen === String(at)) return
     localStorage.problemSeen = at
-    untrack(() => notice({ title: problem, warning: true }))
+    untrack(() => notice({ kind: "warning", title: problem }))
   })
   // finished matches: one toast for those that ended together, with the best one. Only what ends while the page is open
   let reported = null
@@ -262,19 +275,20 @@
   function showReports(reports) {
     const last = reports.at(-1)?.at ?? 0
     for (const r of reported === null ? [] : reports.filter((r) => r.at > reported)) {
-      const open = () => openMatched(r.id)
+      const open = openAction(r.id)
       if (r.why) {
-        notice({ title: r.count > 1 ? `${r.count} jobs couldn't be matched` : `Couldn't match ${r.title}`, text: r.why, open })
+        notice({ title: r.count > 1 ? `${r.count} jobs couldn't be matched` : `Couldn't match ${r.title}`, text: r.why, action: open })
         continue
       }
       // the same labels as in the list: an ad that can't be scored has an estimate, dashed, and says why
       const known = r.verdict === "open" ? r.rough : r
       const score = known ? { text: `${known.rank}% match${r.verdict === "open" ? "?" : ""}`, look: r.verdict === "open" ? `${DASHED} ${OUTLINE[known.verdict]}` : VERDICTS[r.verdict][1] } : { text: VERDICTS[r.verdict][0], look: VERDICTS[r.verdict][1] }
       const note = r.copied ? status.copy_site.text : r.verdict !== "open" ? "" : "Too little in the ad to score. Paste the full ad."
-      notice({ title: r.title, text: r.company, note, open, score: { ...score, more: r.count > 1 ? `Best of ${r.count} matched` : "" } })
+      notice({ title: r.title, text: r.company, note, action: open, score: { ...score, more: r.count > 1 ? `Best of ${r.count} matched` : "" } })
     }
     reported = Math.max(reported ?? 0, last)
   }
+  const openAction = (id) => ({ label: "Open", title: "Show this job", run: (e, close) => (openMatched(id), close()) })
   // its new score may have put it in another list. The filters stay as they are
   const openMatched = (id) =>
     attempt(async () => {
@@ -302,7 +316,6 @@
       status = now
       if (status.running || was || JSON.stringify(status.counts) !== counts) await load(tab, matching || matchIds(status).length > 0) // the assistant may have changed something.
       // Nothing moves while jobs are matched or queued: a pasted ad takes away its estimate, and so its place, so its row would jump far down the list instead of showing Queued
-      if (was && !status.running) redoing = false
       const ended = was && (!status.running || status.id !== before.id) // another may have started since
       const matched = !!openId && matchIds(before).includes(openId) && !matchIds(status).includes(openId)
       if (matched && pastedIn === openId) {
@@ -310,8 +323,15 @@
         else openForm("")
         pastedIn = null
       }
-      if (ended && news?.running) news = { ...news, running: false, failed: !!status.failed, text: status.failed || "Done." }
-      else if (ended && said.length && (status.result?.text || before.total || !matchIds(before).length)) said.push({ you: "", app: status.result?.text || status.problem || "Finished." })
+      if (ended && news?.running) {
+        news = { ...news, running: false, failed: status.failed }
+        // a failure is in status.problem, which has its own toast. An open document says "Done" itself
+        if (!status.failed && !status.stop && !(doc && news.id === openId)) notice({ kind: "done", title: `${WRITTEN[news.path]} ready`, text: news.title, action: news.id === openId ? null : openAction(news.id) })
+      } else if (ended) {
+        const text = status.result?.text
+        if (text && text !== before.result?.text) notice({ kind: text.startsWith("Not added") ? "warning" : "done", title: text }) // the same text: left from an earlier run
+        if (said.length && (text || before.total || !matchIds(before).length)) said.push({ you: "", app: status.problem || "Finished." })
+      }
       if (was && !status.running && status.result?.job) {
         if (tab === "new") pick(status.result.job)
         else [opening, tab] = [status.result.job, "new"]
@@ -366,12 +386,11 @@
   const decide = (to, chosen = job?.id === openId ? job : null) =>
     attempt(async () => {
       if (!chosen) return
-      const { id, decided_at: at0 } = chosen, open = openId === id
+      const { id, decided_at, title } = chosen, open = openId === id
       const at = visible.findIndex((j) => j.id === id)
       const next = visible[at + 1] ?? visible[at - 1]
       await api(`/jobs/${id}`, "POST", to === "new" ? { status: to, keep: true } : { status: to })
-      held = false
-      undo = { id, to, was: tab, at: at0, open, left: 10000, text: { applied: "Marked as applied", skipped: "Job skipped", new: "Moved to review" }[to] }
+      offerUndo({ ids: [id], to, was: tab, at: decided_at, open }, { applied: "Marked as applied", skipped: "Job skipped", new: "Moved to review" }[to], title)
       jobs = jobs.filter((j) => j.id !== id)
       if (openId === id) next ? pick(next.id) : (openId = null)
       status = await api("/status")
@@ -386,18 +405,17 @@
   // Skip all ticked jobs, with one Undo for them. If one fails, the ones before it are still skipped and can be undone
   const skipTicked = () =>
     attempt(async () => {
-      const ids = tickedJobs.map((j) => j.id), done = []
+      const list = tickedJobs, done = []
       skipping = true
       try {
-        for (const id of ids) {
+        for (const { id } of list) {
           await api(`/jobs/${id}`, "POST", { status: "skipped" })
           done.push(id)
         }
       } finally {
         skipping = false
         if (done.length) {
-          held = false
-          undo = { ids: done, to: "skipped", was: tab, left: 10000, text: done.length === 1 ? "Job skipped" : `${done.length} jobs skipped` }
+          offerUndo({ ids: done, to: "skipped", was: tab }, done.length === 1 ? "Job skipped" : `${done.length} jobs skipped`, done.length === 1 ? list[0].title : "")
           jobs = jobs.filter((j) => !done.includes(j.id))
           untick()
           if (done.includes(openId)) openId = null
@@ -407,23 +425,28 @@
       status = await api("/status")
     })
 
-  // the 10 seconds stop while the bar is held: what is left is kept with the bar, and a new decision brings its own bar and time.
-  // undo is $state.raw, so changing left here doesn't start this again
-  $effect(() => {
-    if (!undo || held) return
-    const bar = undo, from = Date.now(), timer = setTimeout(() => (undo = null), bar.left)
-    return () => (clearTimeout(timer), (bar.left -= Date.now() - from))
-  })
-
-  const takeBack = (e) =>
+  // Each decision has its own toast, which remembers what it did, so any of them can be undone, in any order.
+  // decision: { ids, to, was: the list they were in, at: when they were decided before, open: it was the open job }
+  const lastOf = new Map() // job id -> its newest decision
+  function offerUndo(decision, title, text) {
+    const older = new Set(decision.ids.map((id) => lastOf.get(id)).filter(Boolean))
+    for (const id of decision.ids) lastOf.set(id, decision)
+    // an older Undo would overwrite this newer decision, so its toast goes once it has no other jobs left
+    for (const old of older) if (!old.ids.some((id) => lastOf.get(id) === old)) toast.dismiss(old.toast)
+    const many = decision.ids.length > 1
+    decision.toast = notice({ kind: "done", title, text, action: { label: "Undo", title: many ? "Put these jobs back" : "Put this job back", run: (e, close) => takeBack(decision, e, close) } }, { duration: 10000 })
+  }
+  const takeBack = (decision, e, close) =>
     attempt(async () => {
-      const bar = undo, { id, was, at, open } = bar
-      for (const i of bar.ids ?? [id]) await api(`/jobs/${i}`, "POST", ["applied", "skipped"].includes(was) ? { status: was, at } : bar.to === "new" ? { status: "new", keep: false } : { status: "new" })
-      if (undo === bar) undo = null
+      const { to, was, at, open } = decision, ids = decision.ids.filter((id) => lastOf.get(id) === decision)
+      for (const id of ids) await api(`/jobs/${id}`, "POST", ["applied", "skipped"].includes(was) ? { status: was, at } : to === "new" ? { status: "new", keep: false } : { status: "new" })
+      for (const id of ids) lastOf.delete(id)
+      close()
       await load()
       status = await api("/status")
+      const [id] = ids
       if (open && jobs.some((j) => j.id === id)) pick(id)
-      if (e.detail === 0) tick().then(() => document.querySelector(`#job-${id} [data-open]`)?.focus())
+      if (e.detail === 0) tick().then(() => document.querySelector(`#job-${id} [data-open]`)?.focus()) // pressed with the keyboard
     })
 
   // a button that starts something straight away, without asking Claude what it means
@@ -431,9 +454,7 @@
     attempt(async () => {
       await api(path, "POST", body)
       status.running = true // so even a very quick one is reported when it ends
-      redoing = !!body?.again
-      if (redoing) status.total = 0 // the last run's
-      else said = [...said, { you: name, app: "Started. Takes a few minutes." }]
+      said = [...said, { you: name, app: "Started. Takes a few minutes." }]
       adding = false
       await poll()
     })
@@ -442,7 +463,6 @@
     attempt(async () => {
       await api("/emails", "POST")
       Object.assign(status, { running: true, step: "Checking emails" })
-      redoing = false
       await poll()
     })
   // the same for the open job: how it goes is shown there
@@ -451,8 +471,7 @@
       const id = openId
       await api(`/jobs/${id}/${path}`, "POST", body)
       status.running = true
-      redoing = false
-      news = { id, at: path === "prep" ? "prep" : "docs", path, running: true, text: "Working. Takes a minute or two." }
+      news = { id, title: job.title, path, running: true }
       copied = ""
       openForm("")
       await poll()
@@ -492,9 +511,9 @@
     if (!text || (shownForm === "check" && (matchingHere || queuedHere))) return
     if (shownForm === "check") return match({ full_text: text })
     attempt(async () => {
-      const id = openId
+      const id = openId, { title } = job
       const { reply } = await api("/ask", "POST", { text, tag: "feedback", job: id, history: [] })
-      news = { id, at: "feedback", text: reply.startsWith("Noted") ? "Feedback saved." : reply }
+      notice(reply.startsWith("Noted") ? { kind: "done", title: "Feedback saved", text: title } : { kind: "warning", title: reply })
       openForm("")
       const found = await api(`/jobs/${id}`)
       if (id === openId) job = found
@@ -653,16 +672,41 @@
   function clearCv() {
     cvText = pdf = ""
     cvFile = null
-    replacing = false
+    replacing = smallEdit = false
   }
   // keep your resume in the app: a Word file, or its text
   const saveCv = (body) =>
     attempt(async () => {
-      const answer = await fetch("/api/cv", { method: "PUT", body })
+      const answer = await fetch(`/api/cv${smallEdit ? "?small=true" : ""}`, { method: "PUT", body })
       if (!answer.ok) throw new Error((await answer.json()).detail ?? "Couldn't save that resume")
+      const made = await answer.json()
+      const first = status.setup
       status = await api("/status")
       clearCv()
+      if (made.before && !first) offerKeep(made)
+      await showOld()
     })
+  // which scores are from an older resume has changed
+  async function showOld() {
+    await load()
+    const id = openId
+    if (!id) return
+    const found = await api(`/jobs/${id}`)
+    if (id === openId) job = found
+  }
+  // in case you forgot the tick box, like Gmail's Undo after sending. It can't be brought back, so it stays longer
+  let keepToast
+  function offerKeep({ before, now, old }) {
+    if (before !== now) toast.dismiss(keepToast) // it was about the resume before this one
+    const run = (e, close) =>
+      attempt(async () => {
+        await api("/cv/keep", "POST", { before, now })
+        close()
+        await showOld()
+      })
+    if (!old) notice({ kind: "done", title: "Resume replaced" })
+    else keepToast = notice({ kind: "done", title: "Resume replaced", text: `${old} score${old === 1 ? "" : "s"} marked Old resume`, action: { label: "Keep scores", title: "For a small edit: they still count", run } }, { duration: 20000 })
+  }
   // a PDF's text goes in the box first, as it can come out wrong. Nothing is saved until you press Save
   const readPdf = (file) =>
     attempt(async () => {
@@ -1005,20 +1049,21 @@
   <span class="min-w-0 truncate">{label}</span><span class="ml-auto pl-3 tabular-nums {muted}">{count}</span>
 {/snippet}
 
-{#snippet tickBox(on, some = false)}
-  <span class="flex size-4 items-center justify-center rounded border {on || some ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground bg-card"}" aria-hidden="true">{#if on}<Check class="size-3" />{:else if some}<Minus class="size-3" />{/if}</span>
+{#snippet tickBox(on, some = false, green = false)}
+  <span class="flex size-4 items-center justify-center rounded border {green ? "border-success bg-success text-card" : on || some ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground bg-card"}" aria-hidden="true">{#if on}<Check class="size-3" />{:else if some}<Minus class="size-3" />{/if}</span>
 {/snippet}
 <!-- the box above the list and its menu, as in Gmail's inbox and PatternFly's bulk selection: https://www.patternfly.org/patterns/bulk-selection/ -->
 {#snippet tickMenu()}
   {@const all = tickedJobs.length > 0 && tickedJobs.length === visible.length}
-  {@const ready = visible.filter(canMatch)}
-  <!-- its box is exactly above those in the list: both have their middle 21 pixels from the edge. Its arrow is as close to it as the one after the list's name, as in Gmail, and the list's name is twice that away. The count is at the far right, in line with the scores. A narrow list has no room for it beside the progress of a run -->
-  <div class="ml-2.25 flex shrink-0 items-center {matching && !tickedJobs.length ? "@max-[24rem]:hidden" : ""}">
+  {@const ready = visible.filter((j) => j.ready && canMatch(j))}
+  {@const old = visible.filter((j) => j.old && canMatch(j))}
+  <!-- its box is exactly above those in the list: both have their middle 21 pixels from the edge. Its arrow's background starts 6 pixels after the box, and the list's name 16 after that, so each arrow is clearly with its own. A narrow list only has room for 8. The count is at the far right, in line with the scores. A narrow list has no room for it beside the progress of a run -->
+  <div class="mr-2 ml-2.25 flex shrink-0 items-center @max-[24rem]:mr-0 {matching && !tickedJobs.length ? "@max-[24rem]:hidden" : ""}">
     <button type="button" role="checkbox" aria-checked={all ? "true" : tickedJobs.length ? "mixed" : "false"} class="grid h-8 w-6 place-items-center rounded-md outline-none hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50" title={tickedJobs.length ? "Untick all" : "Tick all in this list"} aria-label="Tick all jobs" disabled={!visible.length} onclick={() => (tickedJobs.length ? untick() : tickAll(visible))}>{@render tickBox(all, tickedJobs.length > 0)}</button>
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger class="-ml-1 grid h-8 w-6 place-items-center rounded-md outline-none hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50" title="Choose which to tick" aria-label="Choose which to tick" disabled={!visible.length}><ChevronDown class="size-4" aria-hidden="true" /></DropdownMenu.Trigger>
+    <DropdownMenu.Root bind:open={tickMenuOpen}>
+      <DropdownMenu.Trigger class="ml-0.5 grid h-8 w-6 place-items-center rounded-md outline-none hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50" title={tickMenuOpen ? undefined : "Choose which to tick"} aria-label="Choose which to tick" disabled={!visible.length}><ChevronDown class="size-4" aria-hidden="true" /></DropdownMenu.Trigger>
       {#snippet which()}
-        {#each [["All", visible], ["None", []], ["Ready to match", ready]] as [label, list]}
+        {#each [["All", visible], ["None", []], ["Ready to match", ready], ...(old.length ? [["Old resume", old]] : [])] as [label, list]}
           <DropdownMenu.Item class={ROW} disabled={label === "Ready to match" && !list.length} onSelect={() => tickAll(list)}><span>{label}</span>{#if label !== "None"}<span class="ml-auto pl-3 tabular-nums {muted}">{list.length}</span>{/if}</DropdownMenu.Item>
         {/each}
       {/snippet}
@@ -1087,23 +1132,6 @@
   </Popover.Root>
 {/snippet}
 
-<!-- a snackbar, as in Material Design: one at a time, gone after 10 seconds. It sits above the buttons at the bottom, so it never covers them -->
-{#snippet undoBar()}
-  <div role="status" class="absolute inset-x-0 bottom-full z-10 mx-2 text-sm mb-2">
-    {#if undo}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="flex h-12 items-center gap-1 rounded bg-foreground pr-2 pl-4 text-background shadow-lg"
-        onpointerenter={() => (held = true)} onpointerleave={(e) => (held = e.currentTarget.contains(document.activeElement))}
-        onfocusin={() => (held = true)} onfocusout={(e) => (held = e.currentTarget.contains(e.relatedTarget) || e.currentTarget.matches(":hover"))}
-        onkeydown={(e) => e.key === "Escape" && (e.stopPropagation(), (undo = null))}>
-        <span class="min-w-0 flex-1 truncate">{undo.text}</span>
-        <button type="button" class="h-9 rounded px-3 font-medium text-(--link-inverse) outline-current outline-offset-[-2px] hover:bg-background/10 focus-visible:outline-2" title={undo.ids?.length > 1 ? "Put these jobs back" : "Put this job back"} onclick={takeBack}>Undo</button>
-        <button type="button" class="grid size-9 place-items-center rounded outline-current outline-offset-[-2px] hover:bg-background/10 focus-visible:outline-2" title="Hide" aria-label="Hide" onclick={() => (undo = null)}><X class="size-4" /></button>
-      </div>
-    {/if}
-  </div>
-{/snippet}
-
 {#snippet dialog(title, close, body, wide = false)}
   <Dialog.Root open onOpenChange={(open) => !open && close()}>
     <Dialog.Portal>
@@ -1132,6 +1160,8 @@
       <!-- tall boxes: h-80, or in Settings all the height that is left, so the button under them is always in view -->
       <textarea maxlength="30000" aria-label="Your resume as text" placeholder="Paste your resume's text, or choose a file" bind:value={cvText}
         class="h-80 min-h-24 w-full flex-1 resize-none rounded-lg border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"></textarea>{/if}
+    <!-- like "This is a minor edit" beside Publish on Wikipedia -->
+    {#if status.cv}<label class="flex cursor-pointer items-center justify-end gap-2" title="They won't be marked Old resume"><input type="checkbox" class="size-4 accent-primary" bind:checked={smallEdit} />Small edit, keep my match scores</label>{/if}
     <div class="flex flex-wrap items-center justify-end gap-2"><span class="text-xs {muted}">Use a Word file to keep the layout.</span>
       <Button variant="outline" size="sm" title="Use a file instead of pasting" disabled={status.running || pdf === "reading"} onclick={() => picker.click()}>{#if pdf === "reading"}<Spinner plain />{/if}{pdf === "reading" ? "Reading it…" : "Choose Word or PDF"}</Button>
       {#if status.cv || cvFile}<Button variant="ghost" size="sm" title={status.cv ? "Keep the saved one" : "Don't use this file"} onclick={clearCv}>Cancel</Button>{/if}
@@ -1200,7 +1230,7 @@
 {#snippet docBody()}
   {@const again = news?.id === job.id && news.path === DOCS[doc].path ? news : null}
   {#if again && !again.running}
-    <p role="status" class="rounded-lg border p-3 {again.failed ? "text-destructive" : "text-success"}">{again.failed ? `${again.text}. The old ${doc === "answers" ? "ones are" : "one is"} still here.`.replace("..", ".") : "Done"}</p>
+    <p role="status" class="rounded-lg border p-3 {again.failed ? "text-destructive" : "text-success"}">{again.failed ? `${again.failed}. The old ${doc === "answers" ? "ones are" : "one is"} still here.`.replace("..", ".") : "Done"}</p>
   {/if}
   {@const isOld = doc === "cv" ? redo.cv : redo.letter}
   {#if isOld && !again?.running}<p class="text-warning">Made with your old resume. {doc === "cv" ? "Write it again to download it." : "Write again to use your new one."}</p>
@@ -1237,10 +1267,6 @@
       <Button size="sm" title="A Word file you can edit" disabled={saving} onclick={() => download(doc)}>{#if saving}<Spinner plain />{/if}{saving ? "Making it…" : "Download Word"}</Button>
     {/if}
   </div>
-{/snippet}
-
-{#snippet went(at)}
-  {#if news?.id === job.id && news.at === at && !news.running}<p role="status" class="text-sm {news.failed ? "text-destructive" : ""}">{news.text}</p>{/if}
 {/snippet}
 
 {#snippet jobForm(name)}
@@ -1283,7 +1309,8 @@
 
 {#if tip}<div class="pointer-events-none fixed z-50 rounded-lg border bg-popover px-2.5 py-1.5 text-sm shadow-lg" style:right="{tip.right}px" style:top="{tip.top}px" aria-hidden="true">{tip.text}</div>{/if}
 <Sidebar.Provider bind:open={askOpen}>
-<Toaster duration={8000} />
+<!-- with a job open they sit higher, so they never cover the buttons at the bottom of it -->
+<Toaster duration={8000} offset={openId ? { bottom: 88 } : undefined} mobileOffset={openId ? { bottom: 88 } : undefined} />
 <main inert={status.setup} class="mx-auto flex h-dvh min-w-0 max-w-7xl flex-1 flex-col gap-3 p-4 font-sans">
   <header class="@container flex flex-wrap items-center gap-2 max-sm:flex-nowrap">
     <h1 class="font-name text-lg font-bold whitespace-nowrap max-sm:min-w-0 max-sm:truncate sm:mr-2 sm:text-2xl">Job <span class="max-sm:hidden">Search</span> Copilot</h1>
@@ -1335,12 +1362,12 @@
   {#if status.demo}<p class="rounded-lg bg-accent px-3 py-2 text-sm">These ads are made up.</p>{/if}
   {#snippet jobList()}
     <section class="flex h-full flex-col" aria-label="Job list">
-      <div class="mb-2 flex h-8 items-center gap-1.5 text-sm max-[359px]:text-xs" role="group" aria-label="Filters">
+      <div class="mb-2 flex h-8 items-center gap-2 text-sm max-[359px]:text-xs" role="group" aria-label="Filters">
         <!-- shadcn-svelte's Scroll Area: https://shadcn-svelte.com/docs/components/scroll-area. type="auto": its bar shows whenever the pills don't fit, and only then.
              The bar hangs in the gap under the row, so it covers nothing and the height stays. The focus ring is inside the pills, as it would be cut off here -->
         <ScrollArea.Root type="auto" class="min-w-0">
         <ScrollArea.Viewport class="w-full" onwheel={wheelAcross}>
-        <div class="flex w-max items-center gap-1.5">
+        <div class="flex w-max items-center gap-2">
         {#each Object.entries(FILTERS) as [name, f]}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger class="flex h-8 shrink-0 items-center gap-1 rounded-full border pr-2 pl-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset whitespace-nowrap {picked(name).length ? "border-primary bg-primary/15 font-medium text-link" : "border-input hover:bg-foreground/5"}" title={f.label} aria-label={f.many || !picked(name).length ? pill(name) : `${f.label}: ${pill(name)}`}>{pill(name)}<ChevronDown class="size-3.5 shrink-0" aria-hidden="true" /></DropdownMenu.Trigger>
@@ -1377,21 +1404,12 @@
           {#if t.due && tab === "new"}<Button variant="outline" size="sm" title="See applications to follow up" onclick={() => ((tab = "applied"), (shown = null))}>Follow up {t.due}</Button>{/if}
         </div>
       {/if}
-      <!-- like the Update buttons on linked charts in Google Docs: only there when something is out of date, one on each, and one for all -->
-      {#if matchingOld || (oldOnes.length && !matching)}
-        {@const count = visible.filter((j) => j.old).length}
-        <div class="mb-2 flex items-center justify-between gap-2 text-sm">
-          <span class={muted}>{count} score{count === 1 ? " is" : "s are"} from your old resume</span>
-          <span class="flex shrink-0 items-center gap-2">{#if matchingOld}{@render stop()}{/if}
-          <Button variant="outline" size="sm" class="tabular-nums {matchingOld ? "disabled:opacity-100" : ""}" title="{oldOnes.length < count ? `The first ${oldOnes.length} in this list. ` : ""}{uses((used.batch ?? 0) * oldOnes.length)}" disabled={status.demo || status.running} onclick={() => run("Match again with my new resume", "/judge", { again: oldOnes.map((j) => j.id) })}>{#if matchingOld}{@render busy(status.total ? `Matching ${status.done} of ${status.total}` : "Matching…")}{:else}{@render ai()}Match {oldOnes.length} again{/if}</Button></span>
-        </div>
-      {/if}
       <!-- one box: this row is its header and stays while the jobs scroll under it, as in GitHub's list of issues. It's as tall as the row and the gap under it were, so the jobs haven't moved -->
       <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card">
-      {#if matching && !matchingOld}{@render edge("Matching jobs to your resume", status.done / status.total)}{/if}
+      {#if matching}{@render edge("Matching jobs to your resume", status.done / status.total)}{/if}
       <!-- which list and how many, directly above the jobs, with the filters on top, as on Gmail's search page. Each kind looks different: the list's name is a heading, a filter is a round pill, an action is a button -->
       <!-- while jobs are ticked, what can be done with them takes its place, as in Gmail. Pink is for one button: Match here, or else Get new jobs, when it can be pressed -->
-      <div class="@container flex h-10 shrink-0 items-center gap-2 border-b pr-2 text-sm">
+      <div class="@container flex h-10 shrink-0 items-center gap-2 border-b pr-3 text-sm">
         {#if toReview}{@render tickMenu()}{/if}
         {#if tickedJobs.length}
           <span role="status" class="min-w-0 truncate font-medium tabular-nums">{tickedJobs.length} selected</span>
@@ -1412,28 +1430,31 @@
           {/snippet}
           {@render floating(lists)}
         </DropdownMenu.Root>
-        {#if matching && !matchingOld}<span class="ml-auto flex items-center gap-2 whitespace-nowrap tabular-nums"><span role="status"><Spinner class="mr-1.5" />Matching {status.done} of {status.total}</span>{@render stop("xs")}</span>
-        {:else}<span class="mr-1 ml-auto min-w-0 truncate {muted}">{filtered ? `${visible.length} of ` : ""}{jobs.length} job{jobs.length === 1 ? "" : "s"}</span>{/if}
+        {#if matching}<span class="ml-auto flex items-center gap-2 whitespace-nowrap tabular-nums"><span role="status"><Spinner class="mr-1.5" />Matching {status.done} of {status.total}</span>{@render stop("xs")}</span>
+        {:else}<span class="ml-auto min-w-0 truncate {muted}">{filtered ? `${visible.length} of ` : ""}{jobs.length} job{jobs.length === 1 ? "" : "s"}</span>{/if}
         {/if}
       </div>
       <ul class="min-h-0 flex-1 divide-y overflow-auto" onscroll={() => (tip = null)}>
         {#each visible as j (j.id)}
           {@const link = isLink(j.url)}
           {@const quick = link || toReview}
+          {@const noAd = toReview && needsAd(j)}
           <!-- the open job has a pink bar and fill. The one under the mouse is only a little lighter -->
           <li id="job-{j.id}" class="group relative">
             <!-- the same space on all sides: the bar is 3 of the left side's 12 pixels. The last line leaves room for the icons, so nothing moves -->
             <button data-open title="See this job" class="flex w-full flex-col gap-0.5 border-l-3 py-3 pr-3 {toReview ? "pl-9" : "pl-2.25"} text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset {quick ? "[@media(hover:hover)]:[&>span:last-child]:pr-14" : ""} {j.id === openId ? "border-primary bg-accent" : "border-transparent group-hover:bg-foreground/7"}" onclick={() => pick(j.id)}
               onfocus={(e) => estimate(j) && !matchIds(status).includes(j.id) && e.currentTarget.matches(":focus-visible") && showTip(e.currentTarget.querySelector("[data-estimate]"), estimate(j))} onblur={() => (tip = null)} onkeydown={(e) => e.key === "Escape" && (tip = null)}>
-              <span class="flex items-start justify-between gap-3"><span class="min-w-0 leading-6 font-medium break-words">{j.title}</span>{@render badge(j)}</span>
-              <span class="block truncate text-sm {muted}">{[j.company, where(j)].filter(Boolean).join(" · ")}</span>
+              <!-- the right column goes down beside the company too, so a note under the score adds no height. Without one, the company has the whole width -->
+              <span class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5"><span class="min-w-0 leading-6 font-medium break-words">{j.title}</span>
+                <span class="flex flex-col items-center {noAd || j.old ? "row-span-2" : ""}">{@render badge(j)}{#if noAd}<span class="-mx-3 text-xs font-medium whitespace-nowrap text-warning" title="Match needs the full ad">Full ad missing</span>{:else if j.old}<span class="text-xs font-medium text-warning" title="Scored with your old resume">Old resume</span>{/if}</span>
+                <span class="truncate text-sm {muted} {noAd || j.old ? "" : "col-span-2"}">{[j.company, where(j)].filter(Boolean).join(" · ")}</span></span>
               {#if j.progress}<span class="block text-sm {j.progress.due ? 'text-warning' : j.outcome && j.outcome !== 'rejected' ? 'text-success' : muted}">{j.progress.text}</span>
               {:else}<span class="block text-sm {muted}">{[j.posted && (toReview && daysSince(j.posted) > OLD ? `${ago(j.posted)}, may be filled` : ago(j.posted)), SOURCES[j.source], showPay(j.pay)].filter(Boolean).join(" · ")}</span>{/if}
               {#if j.reason}<span class="block text-sm text-warning">{j.reason}</span>
               {:else if j.warnings[0]?.startsWith("you applied")}<span class="block text-sm text-warning">{j.warnings[0]}</span>{/if}
             </button>
             <!-- after the job in the code, as a button can't be inside another, and level with its title. Every job can be ticked: Match says how many it will do -->
-            {#if toReview}<button type="button" role="checkbox" aria-checked={ticked.has(j.id)} class="absolute top-1.5 left-0.75 grid size-9 place-items-center rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset" title="Tick to match or skip. Shift-click ticks a run" aria-label="Tick: {j.title}" onmousedown={(e) => e.shiftKey && e.preventDefault()} onclick={(e) => tickJob(e, j.id)}>{@render tickBox(ticked.has(j.id))}</button>{/if}
+            {#if toReview}<button type="button" role="checkbox" aria-checked={ticked.has(j.id)} class="absolute top-1.5 left-0.75 grid size-9 place-items-center rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset" title={leftOut(j) || "Tick to match or skip. Shift-click ticks a run"} aria-label="Tick: {j.title}{leftOut(j) && `. ${leftOut(j)}`}" onmousedown={(e) => e.shiftKey && e.preventDefault()} onclick={(e) => tickJob(e, j.id)}>{@render tickBox(ticked.has(j.id), false, !!leftOut(j))}</button>{/if}
             <!-- level with the last line, only with a mouse or keyboard: on a touch screen these are in the open job -->
             {#if quick}
               <div class="absolute right-3 bottom-3 hidden gap-2 opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 [@media(hover:hover)]:flex">
@@ -1446,9 +1467,6 @@
           <li class="p-6 text-center text-sm {muted}">{jobs.length ? "Nothing matches." : "Nothing here yet."}</li>
         {/each}
       </ul>
-      </div>
-      <div class="relative">
-        {#if wide.current || !openId}{@render undoBar()}{/if}
       </div>
     </section>
   {/snippet}
@@ -1536,11 +1554,9 @@
               {#if job.cv}{@render openDoc("cv", "See the changes, or download it", redo.cv ? "Old resume" : "")}{:else}{@render docButton("cv", "Rewords your resume, adding nothing new.")}{/if}
               {#if answers.length}{@render openDoc("answers", "Copy them into the application form", mine ? `${mine} to check` : "")}{/if}
             </div>
-            {@render went("docs")}
           {/if}
           {#if tab === "applied"}
             <Button variant="outline" class={busyWith === "prep" ? "disabled:opacity-100" : ""} title="Likely questions, with answers from your resume. {uses(used.prep)}" disabled={status.running || status.demo} onclick={() => runHere("prep")}>{#if busyWith === "prep"}{@render busy("Writing…")}{:else}{@render ai()}Interview practice{/if}</Button>
-            {@render went("prep")}
           {/if}
           {#if job.prep}
             <div class="space-y-3 rounded-lg border p-3 text-sm">
@@ -1553,39 +1569,42 @@
             </div>
           {/if}
 
-          <div class="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" size="sm" title="Later matching uses it" disabled={status.demo} aria-expanded={form === "feedback"} onclick={() => openForm(form === "feedback" ? "" : "feedback")}>Give feedback</Button>
-            {#if !job.company.includes("not named")}<Button variant="secondary" size="sm" title="Hide its jobs. You confirm it below" disabled={status.demo} onclick={() => use("block", job.company)}>Block company</Button>{/if}
-          </div>
-          {@render jobForm("feedback")}
-          {@render went("feedback")}
           {#if job.notes.length}
             <div class="space-y-1 rounded-lg border p-3 text-sm">
               <h3 class="font-medium">Your feedback</h3>
               {#each job.notes as n (n.id)}<p class="break-words {muted}">{n.text}</p>{/each}
             </div>
           {/if}
-          <div class="space-y-1">
-<!-- left as you last had it when you go to another job -->
-            <details class="text-xs {muted}">
-          <summary class="w-fit cursor-pointer">Ad text{cutOff ? " (cut off)" : ""}</summary>
-          <p class="mt-2 text-sm text-foreground break-words whitespace-pre-wrap">{job.full_text || job.text || "Only the title is known."}</p>
-            </details>
-            <!-- Adzuna's terms ask for this on each ad (at least 116 by 23 pixels), and for the next one on pay it guessed -->
-            {#if job.source === "Adzuna"}
-              <a class="mt-1 inline-flex h-[23px] min-w-[116px] items-center text-sm text-link underline" href="https://www.adzuna.com.au" target="_blank" rel="noreferrer">Jobs by Adzuna</a>
-              {#if job.pay?.endsWith(" estimate")}<a class="mt-1 flex w-fit items-center gap-1.5 text-sm text-link underline" title="Salary estimate powered by Adzuna Jobsworth" href="https://www.adzuna.co.uk/jobs/salary-predictor.html" target="_blank" rel="noreferrer"><Calculator class="size-5" aria-hidden="true" />Adzuna Jobsworth</a>{/if}
-            {:else if job.source === "Himalayas"}
-              <a class="mt-1 inline-block text-sm text-link underline" href="https://himalayas.app" target="_blank" rel="noreferrer">From Himalayas</a>
-            {:else if job.source === "Jobicy"}
-              <a class="mt-1 inline-block text-sm text-link underline" href="https://jobicy.com" target="_blank" rel="noreferrer">From Jobicy</a>
-            {/if}
-            <p class="text-xs {muted}">Job {job.id}. {SOURCES[job.source] ?? job.source}</p>
+          <!-- left as you last had it when you go to another job -->
+          <details class="text-xs {muted}">
+            <summary class="w-fit cursor-pointer">Ad text{cutOff ? " (cut off)" : ""}</summary>
+            <p class="mt-2 text-sm text-foreground break-words whitespace-pre-wrap">{job.full_text || job.text || "Only the title is known."}</p>
+          </details>
+        </div>
+        <!-- like the footer of a shadcn card: at the bottom of the panel when the job is short, otherwise just last -->
+        <div class="-mx-4 mt-4 space-y-3 border-t px-4 pt-3">
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div class="flex flex-wrap items-center gap-x-1.5 text-xs {muted}">
+              <span>Job {job.id} ·</span>
+              <!-- Adzuna's terms ask for this on each ad (at least 116 by 23 pixels), and for the next one on pay it guessed -->
+              {#if job.source === "Adzuna"}
+                <a class="inline-flex h-[23px] min-w-[116px] items-center text-sm text-link underline" href="https://www.adzuna.com.au" target="_blank" rel="noreferrer">Jobs by Adzuna</a>
+                {#if job.pay?.endsWith(" estimate")}<a class="flex w-fit items-center gap-1.5 text-sm text-link underline" title="Salary estimate powered by Adzuna Jobsworth" href="https://www.adzuna.co.uk/jobs/salary-predictor.html" target="_blank" rel="noreferrer"><Calculator class="size-5" aria-hidden="true" />Adzuna Jobsworth</a>{/if}
+              {:else if job.source === "Himalayas"}
+                <a class="text-link underline" href="https://himalayas.app" target="_blank" rel="noreferrer">From Himalayas</a>
+              {:else if job.source === "Jobicy"}
+                <a class="text-link underline" href="https://jobicy.com" target="_blank" rel="noreferrer">From Jobicy</a>
+              {:else}<span>{SOURCES[job.source] ?? job.source}</span>{/if}
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" size="sm" title="Later matching uses it" disabled={status.demo} aria-expanded={form === "feedback"} onclick={() => openForm(form === "feedback" ? "" : "feedback")}>Give feedback</Button>
+              {#if !job.company.includes("not named")}<Button variant="secondary" size="sm" title="Hide its jobs. You confirm it below" disabled={status.demo} onclick={() => use("block", job.company)}>Block company</Button>{/if}
+            </div>
           </div>
+          {@render jobForm("feedback")}
         </div>
         <!-- stays in view while you read -->
         <div class="sticky -bottom-4 -mx-4 mt-4 -mb-4 flex gap-2 border-t bg-card px-4 py-3">
-          {#if !wide.current}{@render undoBar()}{/if}
           {#if toReview}
             <Button title="Move to Applied. Nothing is sent" onclick={() => decide("applied")}>I applied</Button>
             <Button variant="outline" title="Move to Skipped" onclick={() => decide("skipped")}>Skip</Button>

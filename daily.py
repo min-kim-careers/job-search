@@ -234,8 +234,8 @@ def add_full(job, ad, reason):
                  **({"status": "removed", "reason": reason, "decided_at": time.time()} if reason else {}))
 
 
-def judge_waiting(since=None, stop_at=None, again=(), ticked=()):
-    """ticked: ids of the jobs the owner ticked in the list, to match only those. again: ids of jobs to match again instead, as their match is from an older resume. since and stop_at: only for getting new jobs, which checks just the best ones found since then and stops at that many tokens."""
+def judge_waiting(since=None, stop_at=None, ticked=()):
+    """ticked: ids of the jobs the owner ticked in the list, to match only those. since and stop_at: only for getting new jobs, which checks just the best ones found since then and stops at that many tokens."""
     if not llm.ready():
         log(f"New jobs aren't matched to your resume: {llm.no_login()}", "error")
         return
@@ -243,7 +243,7 @@ def judge_waiting(since=None, stop_at=None, again=(), ticked=()):
         return leave(f"New jobs are saved but not matched yet, as your {why}")
     before, finished = dict(llm.used), []
     try:
-        judge_new(since, stop_at, again, finished, ticked)
+        judge_new(since, stop_at, finished, ticked)
     except llm.Busy as e:
         log(f"{llm.problem(e)}. The jobs are saved, and the rest can be matched later", "error")
     finally:
@@ -305,10 +305,10 @@ def uncopy(job):
         store.update(job["id"], full_text=text)
 
 
-def judge_new(since=None, stop_at=None, again=(), finished=None, ticked=()):
+def judge_new(since=None, stop_at=None, finished=None, ticked=()):
     """finished: a list to add the id of each matched job to."""
     finished = [] if finished is None else finished
-    found = [j for i in ticked if (j := store.get(i)) and store.ready(j)] if ticked else store.old_matches(again) if again else store.to_judge(None)
+    found = store.can_match(ticked) if ticked else store.to_judge(None)
     if stop_at:
         mine = rules.settings()
         found = [j for j in found if j["found_at"] >= since and not rules.last_choice(j, mine)]

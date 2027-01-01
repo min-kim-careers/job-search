@@ -608,7 +608,7 @@ class Alerts(Base):
         """Read a stand-in Gmail with these (sender, html) emails. -> (the ads, whether it worked, what the mailbox was asked)"""
         asked, out = [], []
         class Box:
-            def __init__(self, host, timeout): asked.append(("open", host))
+            def __init__(self, host, timeout, ssl_context): asked.append(("open", host))
             def __enter__(self): return self
             def __exit__(self, *a): asked.append(("close",))
             def login(self, *a):
@@ -1581,7 +1581,7 @@ class Asking(Base):
         good = '<a href="https://www.seek.com.au/job/111"><h3>Baker</h3><div>New Co</div><div>Hobart TAS</div></a>'
         asked, state = [], {"mails": {}, "refuse": ""}
         class Box:
-            def __init__(self, host, timeout): pass
+            def __init__(self, host, timeout, ssl_context): pass
             def __enter__(self): return self
             def __exit__(self, *a): pass
             def login(self, *a):
