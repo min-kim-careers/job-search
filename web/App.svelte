@@ -79,6 +79,7 @@
   const uses = (n) => `Uses AI${amount(n)}`
   const used = $derived(status.ai?.uses ?? {}) // { what it does: tokens }. batch: for each job
   const getting = $derived(status.running && status.step === "Getting new jobs") // the step's name in daily.py
+  const otherRun = $derived(status.running && !getting && !checking && !matching && !matchingOld && !busyWith && !matchIds(status).length) // one whose progress shows nowhere else, so it's in the top bar
   const matching = $derived(status.running && status.total > 0) // several jobs to the resume
   // while a button's work runs, that button shows it, in the same spot (see busy()), and nothing else does
   const busyWith = $derived(status.running && news?.running && news.id === openId ? news.path : "") // what the open job waits for: pack, cv or prep
@@ -980,12 +981,14 @@
   </Popover.Root>
 {/snippet}
 
-<!-- in the top bar, as it isn't about the jobs ticked in the list (Cloudscape puts such buttons in the page's header). Getting new jobs is only here: the wait until it's allowed, the button, then how it's going. A phone only has room for the icon -->
+<!-- in the top bar, as it isn't about the jobs ticked in the list (Cloudscape puts such buttons in the page's header). Getting new jobs is only here: the wait until it's allowed, the button, then how it's going -->
+<!-- the name is shorter on a phone under 390 pixels wide, so the bar stays on one row -->
+{#snippet jobsLabel()}<span class="max-[390px]:hidden">Get new jobs</span><span class="min-[390px]:hidden">New jobs</span>{/snippet}
 {#snippet newJobs()}
   {#if getting}
     <span role="status" class="whitespace-nowrap"><Spinner class="mr-1.5" /><span class="max-sm:sr-only">Getting new jobs… </span>{#if status.progress != null}{Math.round(status.progress * 100)}%{/if}</span>{@render stop()}
   {:else if !status.fetch_at}
-    <Button size="sm" variant={matchable.length ? "outline" : "default"} title="{status.fetched_at ? `Last run ${dayTime(status.fetched_at)}. ` : ""}{status.auto ? `Matches the best ${status.auto} too` : "Won't match them, as your plan is nearly used"}{status.auto || status.alerts ? `. ${eachRun[0].toUpperCase()}${eachRun.slice(1)}` : ""}" disabled={status.demo || status.running} onclick={() => run("Get new jobs", "/run")}><span class="contents max-sm:hidden">{@render ai()}</span><RefreshCw class="size-4 sm:hidden" aria-hidden="true" /><span class="max-sm:sr-only">Get new jobs</span></Button>
+    <Button size="sm" class="max-sm:px-2" variant={matchable.length ? "outline" : "default"} title="{status.fetched_at ? `Last run ${dayTime(status.fetched_at)}. ` : ""}{status.auto ? `Matches the best ${status.auto} too` : "Won't match them, as your plan is nearly used"}{status.auto || status.alerts ? `. ${eachRun[0].toUpperCase()}${eachRun.slice(1)}` : ""}" disabled={status.demo || status.running} onclick={() => run("Get new jobs", "/run")}><span class="contents max-sm:hidden">{@render ai()}</span><RefreshCw class="size-4 sm:hidden" aria-hidden="true" />{@render jobsLabel()}</Button>
   {:else}{@render jobsMenu()}{/if}
 {/snippet}
 
@@ -1029,7 +1032,7 @@
 {#snippet jobsMenu()}
   <Popover.Root>
     <Popover.Trigger class="flex h-7 items-center gap-1.5 rounded-lg border border-input bg-card px-2 text-sm whitespace-nowrap outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50" title="When you can get new jobs">
-      <RefreshCw class="size-4" aria-hidden="true" /><span class="max-sm:sr-only">Get new jobs</span><span class="text-xs {muted} @max-[48rem]:hidden">in {timeLeft(status.fetch_at)}</span><ChevronDown class="size-4" aria-hidden="true" />
+      <RefreshCw class="size-4" aria-hidden="true" />{@render jobsLabel()}<span class="text-xs {muted} @max-[48rem]:hidden">in {timeLeft(status.fetch_at)}</span><ChevronDown class="size-4 max-sm:hidden" aria-hidden="true" />
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content side="bottom" align="end" sideOffset={6} collisionPadding={12} class="z-50 max-h-(--bits-popover-content-available-height) w-80 max-w-[calc(100vw-1.5rem)] space-y-3 overflow-auto rounded-xl border bg-popover p-3 text-sm shadow-lg outline-none">
@@ -1282,16 +1285,17 @@
 <Sidebar.Provider bind:open={askOpen}>
 <Toaster duration={8000} />
 <main inert={status.setup} class="mx-auto flex h-dvh min-w-0 max-w-7xl flex-1 flex-col gap-3 p-4 font-sans">
-  <header class="@container flex flex-wrap items-center gap-2">
-    <h1 class="font-name text-lg font-bold whitespace-nowrap sm:mr-2 sm:text-2xl">Job <span class="max-sm:hidden">Search</span> Copilot</h1>
-    <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 max-[379px]:gap-0.5 sm:gap-2 order-last">
+  <header class="@container flex flex-wrap items-center gap-2 max-sm:flex-nowrap">
+    <h1 class="font-name text-lg font-bold whitespace-nowrap max-sm:min-w-0 max-sm:truncate sm:mr-2 sm:text-2xl">Job <span class="max-sm:hidden">Search</span> Copilot</h1>
+    <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 max-[379px]:gap-0.5 max-sm:shrink-0 max-sm:flex-nowrap sm:gap-2 order-last">
       <!-- on a phone, Add job, the schedule and Settings are in the three-dot menu at the end, as in Android's app bar: https://developer.android.com/training/appbar/actions.html -->
       <Button variant="outline" size="sm" class="max-sm:hidden" title="Paste a job from any site" aria-label="Add job" disabled={status.demo} onclick={openAdd}><Plus class="size-4" />Add job</Button>
-      {#if status.running && !getting && !checking && !matching && !matchingOld && !busyWith && !matchIds(status).length}
-        <span role="status" class="px-1 text-sm whitespace-nowrap {muted}">{status.step || "Working"}…</span>
+      {#if otherRun}
+        <span role="status" class="px-1 text-sm whitespace-nowrap {muted}"><Spinner class="sm:hidden" /><span class="max-sm:sr-only">{status.step || "Working"}…</span></span>
         {@render stop()}
       {/if}
-      {@render newJobs()}
+      <!-- a phone has no room for it beside Stop, and it can't be used until that run ends -->
+      <span class="contents {otherRun ? 'max-sm:hidden' : ''}">{@render newJobs()}</span>
       <Popover.Root bind:open={scheduleOpen} onOpenChange={(open) => open && loadSchedule()}>
         <Popover.Trigger disabled={status.demo}>
           {#snippet child({ props })}<Button {...props} variant="ghost" size="sm" class="px-1.5 max-sm:hidden" aria-label="Search schedule" title="Search schedule"><CalendarClock class="size-4.5" /></Button>{/snippet}
@@ -1311,7 +1315,7 @@
         </Popover.Portal>
       </Popover.Root>
       <Button variant="ghost" size="sm" class="px-1.5 max-sm:hidden" aria-label="Settings" title="Settings" aria-haspopup="dialog" disabled={status.demo} onclick={() => openSettings()}><Settings class="size-4.5" /></Button>
-      <Button bind:ref={askButton} variant={askOpen ? "secondary" : "ghost"} size="sm" class="max-sm:px-1.5" aria-label="Ask AI" aria-expanded={askOpen} title="Ask about your jobs, or tell the app what to do" onclick={() => (askOpen = !askOpen)}>{#if asking && !askOpen}<Spinner />{:else}{@render ai()}{/if}<span class="max-sm:hidden">Ask AI</span></Button>
+      <Button bind:ref={askButton} variant={askOpen ? "secondary" : "ghost"} size="sm" class="max-sm:px-1.5" aria-label="Ask AI" aria-expanded={askOpen} title="Ask about your jobs, or tell the app what to do" onclick={() => (askOpen = !askOpen)}>{#if asking && !askOpen}<Spinner />{:else}{@render ai()}{/if}<span class={getting || otherRun ? "max-sm:hidden" : "max-[350px]:hidden"}>Ask AI</span></Button>
       <DropdownMenu.Root onOpenChangeComplete={(open) => !open && (afterMenu?.(), (afterMenu = null))}>
         <DropdownMenu.Trigger>
           {#snippet child({ props })}<Button {...props} bind:ref={moreButton} variant="ghost" size="sm" class="px-1.5 sm:hidden" aria-label="More" title="Add job, schedule and settings"><EllipsisVertical class="size-4.5" /></Button>{/snippet}
