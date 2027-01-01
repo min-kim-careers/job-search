@@ -1,4 +1,5 @@
 """Runs one background job at a time, keeps its log, and starts the daily run. Knows nothing about what the job does."""
+import contextvars
 import threading
 import time
 from datetime import datetime, time as clock, timedelta
@@ -16,11 +17,11 @@ class Stopped(Exception):
     """The user pressed Stop."""
 
 
-def log(msg, level="info"):
-    """level: job (heading), info, ok, warn or error."""
+def log(msg, level="info", error=None):
+    """level: job (heading), info, ok, warn or error. error: an unexpected one, kept in full but not shown."""
     if level == "error":
         errors.append(msg)
-    db.add_log(job["id"], level, msg)
+    db.add_log(job["id"], level, msg, error)
 
 
 def progress(part):
@@ -58,17 +59,18 @@ def start(title, work, main=True):
         job.update(running=True, stop=False, id=db.next_job(), started=time.time(), step="", progress=None, done=0, total=0)
         errors.clear()
     log(title, "job")
-    threading.Thread(target=_run, args=(work, main), daemon=True).start()
+    threading.Thread(target=contextvars.copy_context().run, args=(_run, work, main), daemon=True).start()  # with a copy, as a new thread forgets db.source
     return True
 
 
 def _run(work, main):
+    db.job.set(job["id"])
     try:
         work()
     except Stopped:
         log("Stopped. What was done so far is kept.", "warn")
     except Exception as e:
-        log(f"The run stopped: {type(e).__name__}: {e}", "error")
+        log(f"The run stopped: {type(e).__name__}: {e}", "error", e)
     finally:
         seconds = round(time.time() - job["started"])
         log(f"Finished in {seconds // 60} min {seconds % 60} s" + (f", {len(errors)} problem(s)" if errors else ""), "warn" if errors else "ok")
@@ -115,6 +117,7 @@ def _problem():
 
 def run_schedule(daily):
     """Loop for a background thread: calls daily() at each due time (once, late, if the app was off), and backs up daily."""
+    db.source.set("schedule")
     while True:
         try:
             s = db.schedule()
@@ -129,6 +132,7 @@ def run_schedule(daily):
                     db.clear_event("backup_failed")
                 except Exception as e:
                     db.set_event("backup_failed", str(e)[:200])
+                    db.add_log(0, "crash", "The backup failed", e)
         except Exception as e:
-            log(f"Scheduled run skipped: {e}", "warn")
+            log(f"Scheduled run skipped: {e}", "warn", e)
         time.sleep(30)

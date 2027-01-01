@@ -46,6 +46,18 @@ async def same_site_only(request: Request, call_next):
     return await call_next(request)
 
 
+@app.middleware("http")
+async def who_asked(request: Request, call_next):
+    """Note what sent this request, for the log: the page names its button in X-From (api() in web/state/app.svelte.js). Errors nothing else caught are logged here."""
+    button, program = (re.sub(r"[^\w ./()-]", "", request.headers.get(h, ""))[:60] for h in ("x-from", "user-agent"))
+    db.source.set(f"page: {button}" if button else f"another program ({program or 'unnamed'})")
+    try:
+        return await call_next(request)
+    except Exception as e:
+        db.add_log(0, "crash", f"{request.method} {request.url.path} broke: {type(e).__name__}", e)
+        raise
+
+
 def shared():
     """Whether other devices can open the app: BIND in .env, see compose.dev.yml."""
     env = Path(__file__).with_name(".env")
@@ -311,6 +323,7 @@ def check(job_id: int, req: Check):
     daily.failed.pop(job_id, None)
     if not req.then:
         daily.queue[job_id] = job["status"]
+        db.add_log(0, "asked", f"Match job {job_id}")  # the run that does it may have been started by something else
         if not runner.job["running"]:
             result.update(text="", job=None)
         start_queue()
@@ -326,6 +339,8 @@ def check(job_id: int, req: Check):
 def start_queue():
     """Match what is queued, unless something is running: then this is called again when that ends."""
     if daily.queue:
+        if not db.source.get():  # from the timer below
+            db.source.set("queue: see the asked lines before it")
         runner.start("Match again", daily.match_queue, main=False)
 
 
@@ -472,6 +487,8 @@ def judge_now(req: Ticked = Ticked()):
 
 @app.post("/api/stop")
 def stop():
+    if runner.job["running"]:
+        db.add_log(runner.job["id"], "asked", "Stop")
     runner.job["stop"] = runner.job["running"]
     daily.queue.clear()
     return {"ok": True}
@@ -597,7 +614,7 @@ def try_keys(name, *pair):
         try:
             return KEY_TESTS[name][0](*pair)
         except Exception as e:  # a fault in the app. Only its type is logged, as its message may hold a key
-            runner.log(f"The {name} test broke: {type(e).__name__}", "error")
+            runner.log(f"The {name} test broke: {type(e).__name__}", "error", db.error_text(e, said=False))
             return "untested", "The test failed inside the app. Try again"
         finally:
             tried[name] = time.time()
@@ -702,6 +719,7 @@ def first_time():
 def ask(req: Message):
     """The Ask panel of the dashboard: understand the message, then do what it asks for. show: jobs to list, if asked."""
     can_save()
+    db.source.set(f"Ask AI, {db.source.get()}")
     if a := chat.direct(req.tag, req.text, req.job, llm.ready()):
         try:
             return {"reply": act(a, req.text), "show": None}

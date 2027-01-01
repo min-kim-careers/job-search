@@ -66,6 +66,10 @@ def claude(text, prompt, tools, schema=None):
                "--no-session-persistence", "--output-format", "stream-json", "--verbose"]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE", "ADZUNA"))}
     env |= {"CLAUDE_CONFIG_DIR": str(LOGIN), "MCP_CONNECTION_NONBLOCKING": "0", "MCP_CONNECT_TIMEOUT_MS": "30000"}  # wait for the connectors before starting
+    return llm.logged("Claude", "haiku", lambda: _claude(command, env))
+
+
+def _claude(command, env):
     with tempfile.TemporaryDirectory() as empty:
         try:
             output = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600, cwd=empty, env=env).stdout
@@ -115,6 +119,7 @@ def emails(net, days, out, log):
     """SEEK and LinkedIn jobs from their alert emails. No second try if it fails: the next run looks back to the last time it worked."""
     query = f"from:({' OR '.join(SENDERS.values())}) after:{int(time.time() - days * 86400)}"
     wait(0)  # stops here if asked
+    llm.purpose("alert emails")
     found = understand(claude(f"The query: {query}", PROMPT, GMAIL, SCHEMA))
     if "error" in found:
         return log(found["error"], "error")
@@ -157,7 +162,7 @@ def mail(net, days, out, log):
                     if not ads:
                         missed.append(site)
     except (OSError, imaplib.IMAP4.error, IndexError, LookupError) as e:
-        return log(f"Couldn't read the mailbox ({type(e).__name__}). The next run tries again", "error")
+        return log(f"Couldn't read the mailbox ({type(e).__name__}). The next run tries again", "error", db.error_text(e, said=False))  # its message may have the address in it
     log(f"{len(read)} alert email(s) read, {len(out)} jobs in them. No AI used")
     if missed:
         log(f"Found no jobs in {len(missed)} of them ({', '.join(sorted(set(missed)))}). If they do list jobs, their layout is new to the app", "warn")
@@ -298,6 +303,7 @@ def indeed(net, days, out, log):
     words = titles[int(time.time() / 86400 / 2) % len(titles)]
     places = indeed_places(mine)
     lines = "\n".join(f'search: "{words}", location: "{place}", country_code: "{rules.where(city, mine)["country"]}"' for place, city in places.items())
+    llm.purpose("Indeed searches", len(places))
     found, result = replies(claude(lines, INDEED_PROMPT, SEARCH))
     results = [result]
     searches = [(places[asked["location"]], reply["result"]) for asked, reply in found if asked.get("location") in places and isinstance(reply.get("result"), str)]
@@ -314,6 +320,7 @@ def indeed(net, days, out, log):
     read = {}
     if wanted:
         wait(0)
+        llm.purpose("Indeed ads", len(wanted))
         found, result = replies(claude("\n".join(f"job_id: {ad['id']}" for ad in wanted), INDEED_PROMPT, DETAILS))
         results.append(result)
         read = {asked.get("job_id"): str(reply.get("result") or "") for asked, reply in found}

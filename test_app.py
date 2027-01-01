@@ -1784,6 +1784,50 @@ class Running(Base):
         self.finish()
         self.assertEqual(runner.problem(), "")
 
+    def test_the_log_says_what_started_it_and_hides_what_is_private(self):
+        def work():
+            llm.purpose("match", 2)
+            with self.assertRaises(llm.Busy):
+                llm.logged("Claude", "haiku", MagicMock(side_effect=llm.Busy("limit")))
+            llm.purpose("match", 3)
+            llm.logged("Claude", "haiku", lambda: llm.count("haiku", 1000, 200) or "answer")
+            raise ValueError(f"sam@example.com test-key app_key=abc {LONG!r}")
+        token = db.source.set("page: Match")
+        self.addCleanup(db.source.reset, token)
+        runner.start("a", work)
+        self.finish()
+        rows = db.run("SELECT * FROM logs ORDER BY id")
+        self.assertEqual({r["source"] for r in rows}, {"page: Match"})
+        self.assertEqual([r["msg"] for r in rows if r["level"] == "ai"], ["Claude, haiku: match, 2 item(s), tokens unknown, 0 s, failed", "Claude, haiku: match, 3 item(s), 1,200 tokens, 0 s, worked"])
+        detail = rows[-2]["detail"]
+        self.assertIn("in work", detail)
+        for secret in ("sam@example.com", "test-key", "abc", "clinics"):
+            self.assertNotIn(secret, detail.split("ValueError")[-1])
+        self.assertEqual(set(db.logs()[0]), {"id", "job", "time", "level", "msg"})
+        self.assertNotIn("ai", {r["level"] for r in db.logs()})
+
+    def test_the_log_is_trimmed_by_age_and_size(self):
+        self.addCleanup(db.source.reset, db.source.set(""))  # other tests call ask() in this thread, which adds to it
+        for _ in range(5):
+            db.add_log(1, "info", "x" * 1000)
+        db.run("UPDATE logs SET time = 0 WHERE id = (SELECT MIN(id) FROM logs)")
+        db.trim_logs()
+        self.assertEqual(len(db.logs()), 4)
+        with patch.object(db, "LOG_SIZE", 2500):
+            db.trim_logs()
+        self.assertEqual(len(db.logs()), 2)
+
+    def test_requests_from_the_page_are_told_apart(self):
+        import asyncio
+        from fastapi import Request
+        import app
+        async def asked(headers):
+            async def then(request):
+                return db.source.get()
+            return await app.who_asked(Request({"type": "http", "method": "GET", "path": "/", "headers": headers}), then)
+        self.assertEqual(asyncio.run(asked([(b"x-from", b"Get new jobs")])), "page: Get new jobs")
+        self.assertEqual(asyncio.run(asked([(b"user-agent", b"curl/8.5")])), "another program (curl/8.5)")
+
     def test_backup(self):
         store.add(ad() | {"fp": "x"})
         db.backup()

@@ -152,6 +152,7 @@ def understand(message, open_id, history):
         f"Open job: {_line(job)} | {job['status']}" if job else "No job is open.",
         *(f"Earlier, the owner: {h['you'][:500]}\nThe app: {h['app'][:500]}" for h in history),
         f"<message>\n{message[:MAX_SHOWN]}{f' (and {len(message) - MAX_SHOWN} more characters)' if len(message) > MAX_SHOWN else ''}\n</message>"])
+    llm.purpose("Ask AI message")
     answer, _ = llm.ask(f"{PROMPT.replace('{guide}', guide(message)).replace('{ai}', 'the AI').replace('{plan}', 'AI plan')}\n\nThe owner's profile:\n{about or '(empty)'}{llm.CUT}The app now: {json.dumps(now)}\n\n{lists}{official(message, *(h['you'] for h in history[-1:]))}", text, SCHEMA)
     llm.note("ask")
     return answer["reply"].strip(), answer["actions"][:10]
@@ -160,6 +161,7 @@ def understand(message, open_id, history):
 def ask_ad(question, jobs):
     """Answer a question with the ads' text. This request can't choose actions."""
     results = "\n".join(f"Ad {j['id']}, checked before: {j['verdict']}, {json.dumps(j['answer'])}" for j in jobs if j["answer"])
+    llm.purpose("question about ads", len(jobs))
     answer, _ = llm.ask(f"{ASK}{judge._profile()}{official(question)}", judge._ads_text(jobs) + f"\n\n{results}" + f"\n\nThe question: {question[:MAX_SHOWN]}", ASK_SCHEMA)
     return answer["reply"].strip()
 
@@ -184,6 +186,7 @@ def read_wants(text):
     """The owner's text -> (the settings it asks for, titles and cities over the limit). Everything the AI says is checked here. Blocked companies are a list of their own, which this never touches."""
     mine = rules.settings()
     now = {"titles": mine["titles"], "countries": mine["can_work_in"]} | rules.wants(mine)
+    llm.purpose("job preferences")
     found, _ = llm.ask(f"{WANTS}\nNow: {json.dumps(now)}", f"<text>\n{text}\n</text>", WANTS_SCHEMA)
     llm.note("wants")
     titles, cities = rules.clean_titles(found["titles"], None), rules.clean_cities(c["name"] for c in found["cities"])

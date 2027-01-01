@@ -36,9 +36,9 @@
   }
   const draft = () => attempt("draft", async () => {
     if (status.ai.name !== picked) await api("/model", "PATCH", { name: ai.model })
-    profile = (await api("/setup/draft", "POST", { text: want })).profile
+    profile = (await api("/setup/draft", "POST", { text: want }, "Write my profile")).profile
   })
-  const save = () => attempt("save", async () => done(await api("/wants", "PATCH", { text: profile })))
+  const save = () => attempt("save", async () => done(await api("/wants", "PATCH", { text: profile }, "Save and start")))
   async function saveKeys(fields) {
     await api("/setup/keys", "PUT", Object.fromEntries(fields.map((field) => [field, keys[field]])))
     await done()

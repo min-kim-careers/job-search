@@ -86,7 +86,7 @@ def check_emails():
     db.set_event("checked emails", "Couldn't check")  # first, so a crash can't lead to checking again too soon
     found = []
     # a problem is only a warning: it's shown in the bar, and the next run reads the same emails again
-    worked = alerts.mail(None, look_back("Alert emails"), found, lambda msg, level="info": log(msg, "warn" if level == "error" else level))
+    worked = alerts.mail(None, look_back("Alert emails"), found, lambda msg, level="info", error=None: log(msg, "warn" if level == "error" else level, error))
     new, _ = sort_out(None, {"Company sites": [], "Himalayas": [], "Adzuna": [], "Alert emails": found})
     if worked:
         db.set_event("ok Alert emails")
@@ -136,7 +136,7 @@ def collect(net=None):
         except sources.SlowDown as e:
             log(f"{name} {e}. Leaving it alone until the next run", "error")
         except (KeyError, TypeError, ValueError, AttributeError) as e:
-            log(f"{name} sent something unexpected ({type(e).__name__}: {e})", "error")
+            log(f"{name} sent something unexpected ({type(e).__name__}: {e})", "error", e)
     if closed := store.close_missing(listed):
         log(f"Closed {closed} job(s) that are gone or over 30 days old")
     sort_out(net, found)

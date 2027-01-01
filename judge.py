@@ -221,8 +221,9 @@ def _quoted(m, job):
 def _two_steps(jobs):
     """Gemini reads the ads, then the owner's AI compares them with the owner. The same answer as with JUDGE, or None if Gemini failed or missed an ad: judge() then has the owner's AI do both in one request."""
     safe = lambda text: " ".join(re.sub(r"[<>]", " ", text).split())
-    by_id, read = {j["id"]: j for j in jobs}, {}
+    by_id, read, broke = {j["id"]: j for j in jobs}, {}, None
     try:
+        llm.purpose("read ads before a match", len(jobs))
         for a in llm.GEMINI.ask(READ, _public(_ads_text(jobs)), READ_SCHEMA, once=True)[0]["ads"]:
             if a["id"] in by_id:
                 read.setdefault(a["id"], a | {"must_haves": [m for m in a["must_haves"] if _quoted(m, by_id[a["id"]])]})
@@ -230,12 +231,13 @@ def _two_steps(jobs):
     except llm.Cancelled:
         raise
     except Exception as e:  # whatever it was, the match goes on without it
-        why = str(e) or type(e).__name__
+        why, broke = str(e) or type(e).__name__, e
     if why:
-        log(f"{llm.GEMINI.helper} couldn't read this ({why}), so the AI in use reads it too")
+        log(f"{llm.GEMINI.helper} couldn't read this ({why}), so the AI in use reads it too", error=broke)
         return None
     # the ad goes along too, as the needs alone don't show what the work is like. They are numbered so the second AI only writes marks, not the text again: most of a match's tokens are written ones
     needs = "\n\n".join(f"<needs id={i}>\n" + "\n".join(f"{n}. {safe(m['need'])}{' (core)' if m['core'] else ''}" for n, m in enumerate(a["must_haves"], 1)) + "".join(f"\n{n}. {safe(text)} (nice)" for n, text in enumerate(a["nice"], len(a["must_haves"]) + 1)) + f"\nYears: {a['years']}\n</needs>" for i, a in read.items())
+    llm.purpose("match", len(read))
     answer, model = llm.ask(MATCH + _profile() + _notes(jobs, NOTES), _ads_text([by_id[i] for i in read]) + "\n\n" + needs, MATCH_SCHEMA)
     ads = []
     for a in answer["ads"]:
@@ -250,6 +252,7 @@ def judge(jobs):
     if not (jobs := [j for j in jobs if not extract(j)]):
         return {}, ""
     if not (done := llm.split() and _two_steps(jobs)):
+        llm.purpose("match", len(jobs))
         done = llm.ask(JUDGE + _profile() + _notes(jobs, NOTES), _ads_text(jobs), JUDGE_SCHEMA)
     answer, model = done
     llm.note("check" if len(jobs) == 1 else "batch", len(jobs))
@@ -397,6 +400,7 @@ def pack(job, wish="", earlier=""):
     if job["pay"].endswith(" estimate"):  # Adzuna's guess, not the ad's figure
         job = job | {"pay": ""}
     about, ad_text = _profile() + _notes([job], NOTES_FOR_PACK, own=True), _ads_text([job])
+    llm.purpose("cover letter")
     answer, _ = llm.ask(prompt + about + asked, ad_text, PACK_SCHEMA)
     llm.note("pack")
     given = _figures(ad_text)
@@ -429,6 +433,7 @@ def cv_for(job):
     data = cv.FILE.read_bytes()
     found, (prompt, never) = cv.lines(data), _never(CV)
     shown = "\n".join((f"[{line['n']}] " if line["kind"] not in ("heading", "other") else "") + line["text"].replace("\t", ": ") for line in found)
+    llm.purpose("resume for a job")
     answer, _ = llm.ask(prompt + shown, _ads_text([job]), CV_SCHEMA)
     llm.note("cv")
     known, new, changes = {line["n"]: line for line in found}, {}, []
@@ -484,6 +489,7 @@ def details(text):
     title, company = lines[0][:100], lines[1][:60]
     try:
         ask = llm.GEMINI.ask if llm.split() else llm.ask
+        llm.purpose("title and company of a pasted ad")
         found, _ = ask(DETAILS, _public(_ads_text([{"id": 0, "source": "Pasted", "title": "", "company": "", "place": "", "pay": "", "text": text}])), DETAILS_SCHEMA)
         if not llm.split():
             llm.note("details")
@@ -498,6 +504,7 @@ def prep(job):
     """Interview practice: {"questions": [{question, say, proof}], "ask": [...]}. An answer without real proof is emptied, not guessed."""
     prompt, never = _never(PREP)
     about = _profile()
+    llm.purpose("interview practice")
     answer, _ = llm.ask(prompt + about, _ads_text([job]), PREP_SCHEMA)
     llm.note("prep")
     known, questions = rules.norm(about), []

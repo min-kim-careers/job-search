@@ -349,8 +349,12 @@ class Gemini:
             return answer, signed["model"]
         if not self.key:
             raise RuntimeError("Add a Gemini API key in Settings first")
+        return logged(self.helper, self.model, lambda: self._ask_key(prompt, text, schema, once))
+
+    def _ask_key(self, prompt, text, schema, once):
         reply = (lambda work: work() if once else _patiently(work))(lambda: _leave(lambda: self.call("interactions", {"model": self.model, "store": False, "system_instruction": prompt, "input": text, "generation_config": {"thinking_level": "low"},
                                            "response_format": {"type": "text", "mime_type": "application/json", "schema": schema}}, ONCE if once else 600)))
+        last.spent = (reply.get("usage") or {}).get("total_tokens")  # only for the log
         try:
             return json.loads("".join(part["text"] for step in reply["steps"] if step["type"] == "model_output" for part in step["content"] if part["type"] == "text")), self.model
         except (KeyError, TypeError, ValueError):
@@ -430,10 +434,35 @@ def no_login():
     return f"{name()} has no login. {provider().fix}"
 
 
+def purpose(what, items=1):
+    """What the next request in this thread is for, and how many things are in it, for the log."""
+    last.what = what, items
+
+
+def logged(who, model, work):
+    """work(), one request to an AI, with a line in the log about how it went. Never log what was sent or answered."""
+    (what, items), last.what = getattr(last, "what", None) or ("other", 1), None
+    last.spent, began, how, error = None, time.time(), "worked", None
+    try:
+        if not (answer := work()):
+            how = "no answer"
+        return answer
+    except Cancelled:
+        how = "cancelled"
+        raise
+    except Exception as e:
+        how, error = "failed", e
+        raise
+    finally:
+        tokens = f"{last.spent:,} tokens" if last.spent else "tokens unknown"
+        db.add_log(db.job.get(), "ai", f"{who}, {model}: {what}, {items} item(s), {tokens}, {time.time() - began:.0f} s, {how}", error)
+
+
 def ask(prompt, text, schema):
-    """Instructions, text to work on, JSON schema -> (answer as a dict, model name)."""
+    """Instructions, text to work on, JSON schema -> (answer as a dict, model name). Call purpose() first."""
     chosen = model()
-    return owner_of(chosen).ask(prompt, text, schema, chosen)
+    p = owner_of(chosen)
+    return logged(p.name, chosen, lambda: p.ask(prompt, text, schema, chosen))
 
 
 def count(model, read, written):
@@ -442,6 +471,7 @@ def count(model, read, written):
     used["read"] += read
     used["written"] += written
     last.request = (model, read + written)
+    last.spent = read + written
 
 
 def note(action, jobs=1):

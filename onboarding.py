@@ -32,6 +32,16 @@ def mailbox():
     return (saved["MAIL_ADDRESS"], saved["MAIL_PASSWORD"]) if "MAIL_ADDRESS" in saved and "MAIL_PASSWORD" in saved else None
 
 
+def _saved_keys():
+    try:
+        return [str(key) for key in json.loads(KEYS.read_text()).values()]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+db.private = _saved_keys  # so the log never has one
+
+
 def _use(keys):
     # os.environ is copied to the programs the app starts, so only what they or the job sources need goes there. The Gemini key and the mailbox stay out of it
     os.environ.update({name: key for name, key in keys.items() if name.startswith(("CLAUDE", "ADZUNA"))})
@@ -89,6 +99,7 @@ def remove(*names):
 
 def draft(want):
     """A first profile, from the resume (without its name and contact details) and what they want."""
+    llm.purpose("first profile")
     answer, _ = llm.ask(DRAFT, f"<cv>\n{judge.RESUME.read_text().strip()}\n</cv>\n\n<want>\n{want.strip()}\n</want>", judge._object(profile=judge.TEXT))
     llm.note("draft")
     return answer["profile"].strip()
