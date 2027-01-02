@@ -1,0 +1,2631 @@
+{
+ "/status": {
+  "running": false,
+  "stop": false,
+  "id": 0,
+  "started": 0,
+  "step": "",
+  "progress": null,
+  "done": 0,
+  "total": 0,
+  "counts": {
+   "applied": 3,
+   "new": 7,
+   "removed": 5,
+   "low": 1
+  },
+  "problem": "",
+  "problem_at": 0,
+  "reports": [],
+  "demo": true,
+  "matching": [],
+  "queued": [],
+  "match_failed": {},
+  "copy_site": {
+   "words": "EDAJOBS|job vacancy is located in the city|opens the latest job openings in this month",
+   "text": "Parts of this ad look copied by EDAJOBS, so the score may be off. Paste the original if you can find it."
+  },
+  "shared": false,
+  "waiting": 0,
+  "batch": 30,
+  "fetch_at": 0,
+  "fetched_at": 0,
+  "emails": {
+   "at": 0,
+   "text": ""
+  },
+  "last": "",
+  "next": "",
+  "next_at": 0,
+  "tally": {
+   "applied": 3,
+   "interviews": 1,
+   "offers": 0,
+   "due": 1
+  },
+  "failed": "",
+  "result": {
+   "text": "",
+   "job": null
+  },
+  "ai": {
+   "name": "Claude",
+   "plan": "Claude plan",
+   "uses": {
+    "batch": 3000,
+    "emails": 26000,
+    "indeed": 44000
+   },
+   "has_limits": true,
+   "limits": null
+  },
+  "ais": [
+   {
+    "name": "Claude",
+    "plan": "Claude plan",
+    "privacy": "https://privacy.claude.com/en/",
+    "ready": false,
+    "installed": true,
+    "model": "haiku"
+   },
+   {
+    "name": "Gemini",
+    "plan": "Google AI plan",
+    "privacy": "https://antigravity.google/terms",
+    "ready": false,
+    "installed": true,
+    "model": "gemini-helium"
+   }
+  ],
+  "alerts": 0,
+  "model": "haiku",
+  "models": {
+   "haiku": "Haiku",
+   "sonnet": "Sonnet",
+   "opus": "Opus"
+  },
+  "setup": false,
+  "adzuna": false,
+  "tests": {},
+  "gemini": false,
+  "google": "",
+  "mailbox": false,
+  "claude_mail": false,
+  "indeed": {
+   "on": false,
+   "can": false
+  },
+  "mail_address": "",
+  "google_account": "",
+  "cv": null,
+  "recorded": 1798870283.5954933
+ },
+ "/skills": [
+  {
+   "skill": "AWS",
+   "jobs": [
+    7
+   ]
+  }
+ ],
+ "/cv": {
+  "text": "# Alex Sample\nSoftware developer, Melbourne\n\n## Experience\n**Developer, Harbour Bookings (made up), 2022-2025**\n- Built features in Python and React for a booking system that staff used every day.\n- Wrote REST APIs with FastAPI and PostgreSQL, and moved the slowest report to a background job.\n- Fixed bugs reported by staff and reviewed changes with another developer.\n\n## Projects\n- Recipe planner: TypeScript, Svelte and SQLite, run in Docker on Linux, tested with pytest.\n\n## Education\nBachelor of Computer Science, 2021\n"
+ },
+ "/wants": {
+  "order": [
+   "work",
+   "style",
+   "city"
+  ],
+  "work": [
+   "Development",
+   "Other IT",
+   "Office and other"
+  ],
+  "style": [
+   "Remote",
+   "Hybrid",
+   "On-site"
+  ],
+  "city": [
+   "Sydney",
+   "Melbourne"
+  ],
+  "elsewhere": "",
+  "titles": [],
+  "blocked": [
+   "Badco"
+  ],
+  "text": "- What comes first: Development, then Other IT, then Office and other. Remote, then Hybrid, then On-site. Sydney, then Melbourne. What matters most is the kind of work, then remote or on-site, then the city.\n\nJunior to mid-level software developer in Melbourne. Three years of paid work in Python, React and SQL.\nWants backend or full-stack work, hybrid or remote."
+ },
+ "/schedule": {
+  "enabled": 0,
+  "days": "0123456",
+  "time": "05:00",
+  "timezone": "Australia/Melbourne",
+  "last_run": 0.0
+ },
+ "/jobs?status=new": [
+  {
+   "id": 4,
+   "status": "new",
+   "source": "Adzuna",
+   "url": "https://example.com/6252741641563133394",
+   "title": "Junior Python Developer",
+   "company": "Harbour Health",
+   "place": "Sydney",
+   "kind": "tech",
+   "posted": "2027-01-01",
+   "pay": "A$80,000-90,000 a year",
+   "points": 9,
+   "why": [
+    "+3 junior title",
+    "+2 Python/React",
+    "+2 Sydney",
+    "+2 hybrid"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": "Good",
+   "fit": 5.0,
+   "verdict": "apply",
+   "rank": 85,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.55337,
+   "decided_at": null,
+   "answer_cv": "",
+   "has_full": 1,
+   "keep": null,
+   "written": 1,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Sydney",
+   "facts": [
+    "Permanent",
+    "Full time",
+    "Hybrid"
+   ],
+   "style": "Hybrid",
+   "weak": false
+  },
+  {
+   "id": 5,
+   "status": "new",
+   "source": "Adzuna",
+   "url": "https://example.com/3138185546138721040",
+   "title": "Junior Full Stack Developer",
+   "company": "Lantern Learning",
+   "place": "Melbourne",
+   "kind": "tech",
+   "posted": "2026-12-31",
+   "pay": "A$76,000-86,000 a year",
+   "points": 9,
+   "why": [
+    "+3 junior title",
+    "+3 Python/React/SQL/full stack",
+    "+1 Melbourne",
+    "+2 hybrid"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": "Good",
+   "fit": 5.0,
+   "verdict": "apply",
+   "rank": 85,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.5572646,
+   "decided_at": null,
+   "answer_cv": "",
+   "has_full": 1,
+   "keep": null,
+   "written": 1,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Melbourne",
+   "facts": [
+    "Permanent",
+    "Full time",
+    "Hybrid"
+   ],
+   "style": "Hybrid",
+   "weak": false
+  },
+  {
+   "id": 8,
+   "status": "new",
+   "source": "Adzuna",
+   "url": "https://example.com/2545567730222211152",
+   "title": "Associate Software Engineer",
+   "company": "Ironbark Systems",
+   "place": "Sydney",
+   "kind": "tech",
+   "posted": "2027-01-01",
+   "pay": "A$75,000-85,000 a year",
+   "points": 9,
+   "why": [
+    "+3 junior title",
+    "+2 Python/React",
+    "+2 Sydney",
+    "+2 hybrid"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": null,
+   "fit": null,
+   "verdict": null,
+   "rank": null,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.5697987,
+   "decided_at": null,
+   "answer_cv": null,
+   "has_full": 0,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": {
+    "rank": 75,
+    "verdict": "apply",
+    "why": "Title and city fit. Python and React are on your resume.",
+    "start": 48,
+    "parts": [
+     {
+      "name": "Kind of work",
+      "points": 7
+     },
+     {
+      "name": "Junior level",
+      "points": 7
+     },
+     {
+      "name": "Skills you have",
+      "points": 7
+     },
+     {
+      "name": "City",
+      "points": 5
+     },
+     {
+      "name": "Hybrid",
+      "points": 1
+     }
+    ]
+   },
+   "city": "Sydney",
+   "facts": [
+    "Hybrid"
+   ],
+   "style": "Hybrid",
+   "weak": false
+  },
+  {
+   "id": 2,
+   "status": "new",
+   "source": "Himalayas",
+   "url": "https://example.com/farview",
+   "title": "Junior React Developer",
+   "company": "Farview",
+   "place": "Remote: anywhere",
+   "kind": "tech",
+   "posted": "2027-01-02",
+   "pay": "USD 60,000-80,000 annual",
+   "points": 5,
+   "why": [
+    "+3 junior title",
+    "+2 Python/React",
+    "+2 remote",
+    "-2 senior-level pay"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": "Long shot",
+   "fit": 4.2,
+   "verdict": "maybe",
+   "rank": 78,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.5454295,
+   "decided_at": null,
+   "answer_cv": "",
+   "has_full": 0,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "",
+   "facts": [],
+   "style": "Remote",
+   "weak": false
+  },
+  {
+   "id": 6,
+   "status": "new",
+   "source": "Adzuna",
+   "url": "https://example.com/4363126919042070641",
+   "title": "Graduate Software Engineer",
+   "company": "Pocket Ledger",
+   "place": "Melbourne",
+   "kind": "tech",
+   "posted": "2026-12-31",
+   "pay": "A$78,000-84,000 a year",
+   "points": 6,
+   "why": [
+    "+3 junior title",
+    "+2 TypeScript/SQL",
+    "+1 Melbourne"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": "Fair",
+   "fit": 4.0,
+   "verdict": "maybe",
+   "rank": 74,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.560939,
+   "decided_at": null,
+   "answer_cv": "",
+   "has_full": 1,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Melbourne",
+   "facts": [
+    "Permanent",
+    "Full time"
+   ],
+   "style": "",
+   "weak": false
+  },
+  {
+   "id": 9,
+   "status": "new",
+   "source": "Adzuna",
+   "url": "https://example.com/8940377272744279729",
+   "title": "Junior Web Developer",
+   "company": "Paper Kookaburra",
+   "place": "Melbourne",
+   "kind": "tech",
+   "posted": "2026-12-29",
+   "pay": "",
+   "points": 4,
+   "why": [
+    "+3 junior title",
+    "+1 Melbourne"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": null,
+   "fit": null,
+   "verdict": null,
+   "rank": null,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.5727823,
+   "decided_at": null,
+   "answer_cv": null,
+   "has_full": 0,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": {
+    "rank": 64,
+    "verdict": "maybe",
+    "why": "Title and city fit.",
+    "start": 48,
+    "parts": [
+     {
+      "name": "Kind of work",
+      "points": 7
+     },
+     {
+      "name": "Junior level",
+      "points": 7
+     },
+     {
+      "name": "City",
+      "points": 2
+     }
+    ]
+   },
+   "city": "Melbourne",
+   "facts": [],
+   "style": "",
+   "weak": false
+  },
+  {
+   "id": 7,
+   "status": "new",
+   "source": "Adzuna",
+   "url": "https://example.com/4393890809257732051",
+   "title": "Full Stack Developer",
+   "company": "Fernway Travel",
+   "place": "Sydney",
+   "kind": "tech",
+   "posted": "2026-12-30",
+   "pay": "A$450-520 a day",
+   "points": 4,
+   "why": [
+    "+2 React/full stack",
+    "+2 Sydney"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": "Fair",
+   "fit": 4.5,
+   "verdict": "maybe",
+   "rank": 60,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.5648105,
+   "decided_at": null,
+   "answer_cv": "",
+   "has_full": 1,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Sydney",
+   "facts": [
+    "Contract",
+    "2+ years asked"
+   ],
+   "style": "",
+   "weak": false
+  }
+ ],
+ "/jobs?status=low": [
+  {
+   "id": 12,
+   "status": "new",
+   "source": "Adzuna",
+   "url": "https://example.com/1029246306095569904",
+   "title": "Web Developer",
+   "company": "Copper Lane Studio",
+   "place": "Melbourne",
+   "kind": "tech",
+   "posted": "2026-12-29",
+   "pay": "A$45 an hour",
+   "points": 1,
+   "why": [
+    "+1 Melbourne"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": "Long shot",
+   "fit": 2.0,
+   "verdict": "skip",
+   "rank": 37,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.582572,
+   "decided_at": null,
+   "answer_cv": "",
+   "has_full": 1,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Melbourne",
+   "facts": [
+    "Part time"
+   ],
+   "style": "",
+   "weak": false
+  }
+ ],
+ "/jobs?status=applied": [
+  {
+   "id": 1,
+   "status": "applied",
+   "source": "Company site",
+   "url": "https://example.com/1",
+   "title": "Junior Backend Engineer",
+   "company": "Bluegum Software",
+   "place": "Remote: Australia",
+   "kind": "tech",
+   "posted": "2027-01-02",
+   "pay": "",
+   "points": 8,
+   "why": [
+    "+3 junior title",
+    "+3 Python/React/Docker/Linux",
+    "+2 remote"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": "Good",
+   "fit": 5.0,
+   "verdict": "apply",
+   "rank": 90,
+   "outcome": "interview",
+   "interview_at": 1798870283.7368853,
+   "followed_at": null,
+   "found_at": 1798870283.5419893,
+   "decided_at": 1797833483.4691079,
+   "answer_cv": "",
+   "has_full": 0,
+   "keep": null,
+   "written": 1,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "",
+   "facts": [],
+   "style": "Remote",
+   "progress": {
+    "text": "Interview",
+    "due": false,
+    "order": 1
+   }
+  },
+  {
+   "id": 10,
+   "status": "applied",
+   "source": "Adzuna",
+   "url": "https://example.com/7226981483077027578",
+   "title": "Support Engineer",
+   "company": "Tidewater Energy",
+   "place": "Melbourne",
+   "kind": "tech",
+   "posted": "2026-12-31",
+   "pay": "A$75,000-82,000 a year",
+   "points": 3,
+   "why": [
+    "+2 Python/Linux",
+    "+1 Melbourne"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": "Good",
+   "fit": 4.0,
+   "verdict": "apply",
+   "rank": 74,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.575826,
+   "decided_at": 1798092683.4691079,
+   "answer_cv": "",
+   "has_full": 1,
+   "keep": null,
+   "written": 1,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Melbourne",
+   "facts": [
+    "Permanent"
+   ],
+   "style": "",
+   "progress": {
+    "text": "Applied 9 days ago. Follow up now",
+    "due": true,
+    "order": 2
+   }
+  },
+  {
+   "id": 11,
+   "status": "applied",
+   "source": "Adzuna",
+   "url": "https://example.com/6071382780113221910",
+   "title": "Data Analyst",
+   "company": "Saltbush Analytics",
+   "place": "Sydney",
+   "kind": "tech",
+   "posted": "2026-12-28",
+   "pay": "",
+   "points": 5,
+   "why": [
+    "+1 SQL",
+    "+2 Sydney",
+    "+2 hybrid"
+   ],
+   "warnings": [],
+   "reason": "",
+   "label": "Fair",
+   "fit": 4.0,
+   "verdict": "maybe",
+   "rank": 56,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.579138,
+   "decided_at": 1798697483.4691079,
+   "answer_cv": "",
+   "has_full": 1,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Sydney",
+   "facts": [
+    "Full time",
+    "Hybrid"
+   ],
+   "style": "Hybrid",
+   "progress": {
+    "text": "Applied 2 days ago",
+    "due": false,
+    "order": 3
+   }
+  }
+ ],
+ "/jobs?status=skipped": [],
+ "/jobs?status=removed": [
+  {
+   "id": 16,
+   "status": "removed",
+   "source": "Adzuna",
+   "url": "https://example.com/5191149761032061048",
+   "title": "Junior Systems Administrator",
+   "company": "Night Desk IT",
+   "place": "Sydney",
+   "kind": "tech",
+   "posted": "2026-12-31",
+   "pay": "",
+   "points": 5,
+   "why": [
+    "+3 junior title",
+    "+2 Sydney"
+   ],
+   "warnings": [
+    "demanding"
+   ],
+   "reason": "physical work, nights or lots of travel",
+   "label": null,
+   "fit": null,
+   "verdict": null,
+   "rank": null,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.5954933,
+   "decided_at": null,
+   "answer_cv": null,
+   "has_full": 0,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Sydney",
+   "facts": [],
+   "style": ""
+  },
+  {
+   "id": 15,
+   "status": "removed",
+   "source": "Adzuna",
+   "url": "https://example.com/9209381990121872701",
+   "title": "Junior Field Technician",
+   "company": "Northbank Telecom",
+   "place": "Melbourne",
+   "kind": "",
+   "posted": "2026-12-31",
+   "pay": "",
+   "points": 1,
+   "why": [
+    "+3 junior title",
+    "-3 not tech",
+    "+1 Melbourne"
+   ],
+   "warnings": [],
+   "reason": "title says field technician",
+   "label": null,
+   "fit": null,
+   "verdict": null,
+   "rank": null,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.5920863,
+   "decided_at": null,
+   "answer_cv": null,
+   "has_full": 0,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Melbourne",
+   "facts": [],
+   "style": ""
+  },
+  {
+   "id": 14,
+   "status": "removed",
+   "source": "Adzuna",
+   "url": "https://example.com/4758021711853673609",
+   "title": "Software Developer",
+   "company": "Old Mill Foods",
+   "place": "Sydney",
+   "kind": "tech",
+   "posted": "2026-12-30",
+   "pay": "",
+   "points": -5,
+   "why": [
+    "+1 Java",
+    "+2 Sydney",
+    "-5 6+ years",
+    "-3 wants experience"
+   ],
+   "warnings": [],
+   "reason": "6+ years",
+   "label": null,
+   "fit": null,
+   "verdict": null,
+   "rank": null,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.5886314,
+   "decided_at": null,
+   "answer_cv": null,
+   "has_full": 0,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Sydney",
+   "facts": [
+    "6+ years asked"
+   ],
+   "style": ""
+  },
+  {
+   "id": 13,
+   "status": "removed",
+   "source": "Adzuna",
+   "url": "https://example.com/3663341725230456090",
+   "title": "Senior Platform Engineer",
+   "company": "Tidewater Energy",
+   "place": "Sydney",
+   "kind": "tech",
+   "posted": "2027-01-01",
+   "pay": "",
+   "points": 2,
+   "why": [
+    "+2 Sydney"
+   ],
+   "warnings": [],
+   "reason": "title says senior",
+   "label": null,
+   "fit": null,
+   "verdict": null,
+   "rank": null,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.5856955,
+   "decided_at": null,
+   "answer_cv": null,
+   "has_full": 0,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "Sydney",
+   "facts": [],
+   "style": ""
+  },
+  {
+   "id": 3,
+   "status": "removed",
+   "source": "Himalayas",
+   "url": "https://example.com/helpdesk",
+   "title": "Customer Support Associate",
+   "company": "Helpdesk Co",
+   "place": "Remote: Australia only",
+   "kind": "remote",
+   "posted": "2027-01-02",
+   "pay": "",
+   "points": 5,
+   "why": [
+    "+3 junior title",
+    "-2 not tech",
+    "+2 Python/React",
+    "+2 remote"
+   ],
+   "warnings": [],
+   "reason": "work rights elsewhere",
+   "label": null,
+   "fit": null,
+   "verdict": null,
+   "rank": null,
+   "outcome": null,
+   "interview_at": null,
+   "followed_at": null,
+   "found_at": 1798870283.5486135,
+   "decided_at": null,
+   "answer_cv": null,
+   "has_full": 0,
+   "keep": null,
+   "written": 0,
+   "old": false,
+   "ready": false,
+   "rough": null,
+   "city": "",
+   "facts": [],
+   "style": "Remote"
+  }
+ ],
+ "/jobs?status=closed": [],
+ "/jobs/4": {
+  "id": 4,
+  "key": "harbour health|junior python developer",
+  "fp": "junior python developer|you will build and test features in our python and react booking app which clinics use to manage appointments you will fix bugs review code with two s",
+  "source": "Adzuna",
+  "title": "Junior Python Developer",
+  "company": "Harbour Health",
+  "place": "Sydney",
+  "kind": "tech",
+  "posted": "2027-01-01",
+  "pay": "A$80,000-90,000 a year",
+  "url": "https://example.com/6252741641563133394",
+  "text": "You will build and test features in our Python and React booking app, which clinics use to manage appointments. You will fix bugs, review code with two senior developers and help write automated tests. We ask for paid experience with Python and React, and some practice writing tests. Permanent full-time role, $80,000 - $90,000 per year plus super. Hybrid, two days a week in the office.",
+  "points": 9,
+  "why": [
+   "+3 junior title",
+   "+2 Python/React",
+   "+2 Sydney",
+   "+2 hybrid"
+  ],
+  "warnings": [],
+  "status": "new",
+  "reason": "",
+  "found_at": 1798870283.55337,
+  "decided_at": null,
+  "tries": 1,
+  "answer": {
+   "id": 4,
+   "day_to_day": "Build and test features in a clinic booking app, in Python and React.",
+   "must_haves": [
+    {
+     "need": "Python",
+     "quote": "You will build and test features in our",
+     "core": true,
+     "mark": "met",
+     "why": "used in paid work"
+    },
+    {
+     "need": "React",
+     "quote": "You will build and test features in our",
+     "core": false,
+     "mark": "met",
+     "why": "used in paid work"
+    },
+    {
+     "need": "Automated testing",
+     "quote": "You will build and test features in our",
+     "core": false,
+     "mark": "partly",
+     "why": "used in own projects"
+    }
+   ],
+   "years": 0,
+   "rejection": "Other applicants may have more years of paid work.",
+   "rejection_serious": false,
+   "against_feedback": "",
+   "fit": {
+    "work": "good",
+    "location": "good",
+    "workload": "good",
+    "travel": "good",
+    "pay": "good"
+   },
+   "effort": "low",
+   "deal_breaker": "",
+   "check_first": "",
+   "nice": []
+  },
+  "label": "Good",
+  "fit": 5.0,
+  "verdict": "apply",
+  "message": "Hi, I'm applying for the Junior Python Developer role at Harbour Health. The work is close to what I did in my last job, where I built features in Python and React for a booking system that staff used every day.\n\nI wrote the REST APIs behind it, fixed bugs that staff reported, and reviewed changes with another developer. I also moved its slowest report to a background job.\n\nI haven't written many automated tests in paid work. I use pytest in my own projects.",
+  "model": "demo",
+  "prompt_version": 9,
+  "full_text": "You will build and test features in our Python and React booking app, which clinics use to manage appointments. You will fix bugs, review code with two senior developers and help write automated tests. We ask for paid experience with Python and React, and some practice writing tests. Permanent full-time role, $80,000 - $90,000 per year plus super. Hybrid, two days a week in the office.",
+  "rank": 85,
+  "pack": {
+   "answers": [
+    {
+     "question": "Work rights",
+     "answer": "Yes, I can work in Australia.",
+     "guess": false
+    }
+   ]
+  },
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": "",
+  "message_cv": "",
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": {
+   "start": 50,
+   "parts": [
+    {
+     "name": "Main skills",
+     "points": 10
+    },
+    {
+     "name": "Job title and keywords",
+     "points": 7
+    },
+    {
+     "name": "Other skills",
+     "points": 5
+    },
+    {
+     "name": "Kind of work",
+     "points": 5
+    },
+    {
+     "name": "Location",
+     "points": 3
+    },
+    {
+     "name": "Workload",
+     "points": 2
+    },
+    {
+     "name": "Travel",
+     "points": 2
+    },
+    {
+     "name": "Pay",
+     "points": 1
+    }
+   ]
+  },
+  "down": "",
+  "copied": false,
+  "style": "Hybrid",
+  "last_choice": false,
+  "city": "Sydney",
+  "country": "Australia"
+ },
+ "/jobs/4/pay": "New IT graduates in Australia earned a median of A$80,000 a year in 2025 (QILT Graduate Outcomes Survey). That's for the occupation, not this ad.",
+ "/jobs/5": {
+  "id": 5,
+  "key": "lantern learning|junior full stack developer",
+  "fp": "junior full stack developer|you will work on site that schools use to plan lessons react pages rest apis in python and a postgresql database we ask for react python and sql perma",
+  "source": "Adzuna",
+  "title": "Junior Full Stack Developer",
+  "company": "Lantern Learning",
+  "place": "Melbourne",
+  "kind": "tech",
+  "posted": "2026-12-31",
+  "pay": "A$76,000-86,000 a year",
+  "url": "https://example.com/3138185546138721040",
+  "text": "You will work on the site that schools use to plan lessons: React pages, REST APIs in Python and a PostgreSQL database. We ask for React, Python and SQL. Permanent, full-time, $76,000 - $86,000 per year. Hybrid, three days a week in the office.",
+  "points": 9,
+  "why": [
+   "+3 junior title",
+   "+3 Python/React/SQL/full stack",
+   "+1 Melbourne",
+   "+2 hybrid"
+  ],
+  "warnings": [],
+  "status": "new",
+  "reason": "",
+  "found_at": 1798870283.5572646,
+  "decided_at": null,
+  "tries": 1,
+  "answer": {
+   "id": 5,
+   "day_to_day": "Add features to a lesson planner for schools, from the page to the database.",
+   "must_haves": [
+    {
+     "need": "React",
+     "quote": "You will work on the site that schools",
+     "core": true,
+     "mark": "met",
+     "why": "used in paid work"
+    },
+    {
+     "need": "Python",
+     "quote": "You will work on the site that schools",
+     "core": false,
+     "mark": "met",
+     "why": "used in paid work"
+    },
+    {
+     "need": "SQL",
+     "quote": "You will work on the site that schools",
+     "core": false,
+     "mark": "partly",
+     "why": "used in own projects"
+    }
+   ],
+   "years": 0,
+   "rejection": "Other applicants may have more years of paid work.",
+   "rejection_serious": false,
+   "against_feedback": "",
+   "fit": {
+    "work": "good",
+    "location": "good",
+    "workload": "good",
+    "travel": "good",
+    "pay": "good"
+   },
+   "effort": "low",
+   "deal_breaker": "",
+   "check_first": "",
+   "nice": []
+  },
+  "label": "Good",
+  "fit": 5.0,
+  "verdict": "apply",
+  "message": "Hi, I'm applying for the Junior Full Stack Developer role at Lantern Learning. The work is close to what I did in my last job, where I built features in Python and React for a booking system that staff used every day.\n\nI wrote the REST APIs behind it, fixed bugs that staff reported, and reviewed changes with another developer. I also moved its slowest report to a background job.\n\nI haven't written many automated tests in paid work. I use pytest in my own projects.",
+  "model": "demo",
+  "prompt_version": 9,
+  "full_text": "You will work on the site that schools use to plan lessons: React pages, REST APIs in Python and a PostgreSQL database. We ask for React, Python and SQL. Permanent, full-time, $76,000 - $86,000 per year. Hybrid, three days a week in the office.",
+  "rank": 85,
+  "pack": {
+   "answers": [
+    {
+     "question": "Work rights",
+     "answer": "Yes, I can work in Australia.",
+     "guess": false
+    }
+   ]
+  },
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": "",
+  "message_cv": "",
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": {
+   "start": 50,
+   "parts": [
+    {
+     "name": "Main skills",
+     "points": 10
+    },
+    {
+     "name": "Job title and keywords",
+     "points": 7
+    },
+    {
+     "name": "Other skills",
+     "points": 5
+    },
+    {
+     "name": "Kind of work",
+     "points": 5
+    },
+    {
+     "name": "Location",
+     "points": 3
+    },
+    {
+     "name": "Workload",
+     "points": 2
+    },
+    {
+     "name": "Travel",
+     "points": 2
+    },
+    {
+     "name": "Pay",
+     "points": 1
+    }
+   ]
+  },
+  "down": "",
+  "copied": false,
+  "style": "Hybrid",
+  "last_choice": false,
+  "city": "Melbourne",
+  "country": "Australia"
+ },
+ "/jobs/5/pay": "New IT graduates in Australia earned a median of A$80,000 a year in 2025 (QILT Graduate Outcomes Survey). That's for the occupation, not this ad.",
+ "/jobs/8": {
+  "id": 8,
+  "key": "ironbark systems|associate software engineer",
+  "fp": "associate software engineer|a junior role in a team of six you will write python services and react pages for warehouses hybrid 75 000 85 000 per year you will also",
+  "source": "Adzuna",
+  "title": "Associate Software Engineer",
+  "company": "Ironbark Systems",
+  "place": "Sydney",
+  "kind": "tech",
+  "posted": "2027-01-01",
+  "pay": "A$75,000-85,000 a year",
+  "url": "https://example.com/2545567730222211152",
+  "text": "A junior role in a team of six. You will write Python services and React pages for warehouses. Hybrid. $75,000 - $85,000 per year. You will also…",
+  "points": 9,
+  "why": [
+   "+3 junior title",
+   "+2 Python/React",
+   "+2 Sydney",
+   "+2 hybrid"
+  ],
+  "warnings": [],
+  "status": "new",
+  "reason": "",
+  "found_at": 1798870283.5697987,
+  "decided_at": null,
+  "tries": 0,
+  "answer": null,
+  "label": null,
+  "fit": null,
+  "verdict": null,
+  "message": null,
+  "model": null,
+  "prompt_version": null,
+  "full_text": null,
+  "rank": null,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": null,
+  "message_cv": null,
+  "notes": [],
+  "rough": {
+   "rank": 75,
+   "verdict": "apply",
+   "why": "Title and city fit. Python and React are on your resume.",
+   "start": 48,
+   "parts": [
+    {
+     "name": "Kind of work",
+     "points": 7
+    },
+    {
+     "name": "Junior level",
+     "points": 7
+    },
+    {
+     "name": "Skills you have",
+     "points": 7
+    },
+    {
+     "name": "City",
+     "points": 5
+    },
+    {
+     "name": "Hybrid",
+     "points": 1
+    }
+   ]
+  },
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": {
+   "rank": 75,
+   "verdict": "apply",
+   "why": "Title and city fit. Python and React are on your resume.",
+   "start": 48,
+   "parts": [
+    {
+     "name": "Kind of work",
+     "points": 7
+    },
+    {
+     "name": "Junior level",
+     "points": 7
+    },
+    {
+     "name": "Skills you have",
+     "points": 7
+    },
+    {
+     "name": "City",
+     "points": 5
+    },
+    {
+     "name": "Hybrid",
+     "points": 1
+    }
+   ]
+  },
+  "down": "",
+  "copied": false,
+  "style": "Hybrid",
+  "last_choice": false,
+  "city": "Sydney",
+  "country": "Australia"
+ },
+ "/jobs/8/pay": "New IT graduates in Australia earned a median of A$80,000 a year in 2025 (QILT Graduate Outcomes Survey). That's for the occupation, not this ad.",
+ "/jobs/2": {
+  "id": 2,
+  "key": "farview|junior react developer",
+  "fp": "junior react developer|we build booking software for clinics you will write python and react features with a small team fix bugs and review code work from anywhere",
+  "source": "Himalayas",
+  "title": "Junior React Developer",
+  "company": "Farview",
+  "place": "Remote: anywhere",
+  "kind": "tech",
+  "posted": "2027-01-02",
+  "pay": "USD 60,000-80,000 annual",
+  "url": "https://example.com/farview",
+  "text": "We build booking software for clinics. You will write Python and React features with a small team, fix bugs and review code.\nWork from anywhere",
+  "points": 5,
+  "why": [
+   "+3 junior title",
+   "+2 Python/React",
+   "+2 remote",
+   "-2 senior-level pay"
+  ],
+  "warnings": [],
+  "status": "new",
+  "reason": "",
+  "found_at": 1798870283.5454295,
+  "decided_at": null,
+  "tries": 1,
+  "answer": {
+   "id": 2,
+   "day_to_day": "Build features in a web app.",
+   "must_haves": [
+    {
+     "need": "React",
+     "quote": "We build booking software for clinics. You will",
+     "core": true,
+     "mark": "met",
+     "why": "used in paid work"
+    }
+   ],
+   "years": 0,
+   "rejection": "Other applicants may have more years of paid work.",
+   "rejection_serious": false,
+   "against_feedback": "",
+   "fit": {
+    "work": "good",
+    "location": "good",
+    "workload": "not stated",
+    "travel": "not stated",
+    "pay": "not stated"
+   },
+   "effort": "low",
+   "deal_breaker": "",
+   "check_first": "",
+   "nice": []
+  },
+  "label": "Long shot",
+  "fit": 4.2,
+  "verdict": "maybe",
+  "message": null,
+  "model": "demo",
+  "prompt_version": 9,
+  "full_text": null,
+  "rank": 78,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": "",
+  "message_cv": null,
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": {
+   "start": 50,
+   "parts": [
+    {
+     "name": "Main skills",
+     "points": 15
+    },
+    {
+     "name": "Job title and keywords",
+     "points": 6
+    },
+    {
+     "name": "Kind of work",
+     "points": 4
+    },
+    {
+     "name": "Location",
+     "points": 3
+    }
+   ]
+  },
+  "down": "",
+  "copied": false,
+  "style": "Remote",
+  "last_choice": false,
+  "city": "",
+  "country": "Australia"
+ },
+ "/jobs/2/pay": "New IT graduates in Australia earned a median of A$80,000 a year in 2025 (QILT Graduate Outcomes Survey). That's for the occupation, not this ad.",
+ "/jobs/6": {
+  "id": 6,
+  "key": "pocket ledger|graduate software engineer",
+  "fp": "graduate software engineer|join our graduate program permanent full time 78 000 84 000 per annum you will work on typescript services and sql reports for small businesses and le",
+  "source": "Adzuna",
+  "title": "Graduate Software Engineer",
+  "company": "Pocket Ledger",
+  "place": "Melbourne",
+  "kind": "tech",
+  "posted": "2026-12-31",
+  "pay": "A$78,000-84,000 a year",
+  "url": "https://example.com/4363126919042070641",
+  "text": "Join our graduate program. Permanent, full-time, $78,000 - $84,000 per annum. You will work on TypeScript services and SQL reports for small businesses, and learn how invoicing works.",
+  "points": 6,
+  "why": [
+   "+3 junior title",
+   "+2 TypeScript/SQL",
+   "+1 Melbourne"
+  ],
+  "warnings": [],
+  "status": "new",
+  "reason": "",
+  "found_at": 1798870283.560939,
+  "decided_at": null,
+  "tries": 1,
+  "answer": {
+   "id": 6,
+   "day_to_day": "Rotate through two teams that build invoicing software for small businesses.",
+   "must_haves": [
+    {
+     "need": "TypeScript",
+     "quote": "Join our graduate program. Permanent, full-time, $78,000 -",
+     "core": true,
+     "mark": "met",
+     "why": "used in paid work"
+    },
+    {
+     "need": "SQL",
+     "quote": "Join our graduate program. Permanent, full-time, $78,000 -",
+     "core": false,
+     "mark": "partly",
+     "why": "used in own projects"
+    },
+    {
+     "need": "Finance knowledge",
+     "quote": "Join our graduate program. Permanent, full-time, $78,000 -",
+     "core": false,
+     "mark": "partly",
+     "why": "used in own projects"
+    }
+   ],
+   "years": 0,
+   "rejection": "Other applicants may have more years of paid work.",
+   "rejection_serious": false,
+   "against_feedback": "",
+   "fit": {
+    "work": "good",
+    "location": "good",
+    "workload": "good",
+    "travel": "good",
+    "pay": "good"
+   },
+   "effort": "low",
+   "deal_breaker": "",
+   "check_first": "",
+   "nice": []
+  },
+  "label": "Fair",
+  "fit": 4.0,
+  "verdict": "maybe",
+  "message": null,
+  "model": "demo",
+  "prompt_version": 9,
+  "full_text": "Join our graduate program. Permanent, full-time, $78,000 - $84,000 per annum. You will work on TypeScript services and SQL reports for small businesses, and learn how invoicing works.",
+  "rank": 74,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": "",
+  "message_cv": null,
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": {
+   "start": 50,
+   "parts": [
+    {
+     "name": "Main skills",
+     "points": 10
+    },
+    {
+     "name": "Job title and keywords",
+     "points": 7
+    },
+    {
+     "name": "Kind of work",
+     "points": 5
+    },
+    {
+     "name": "Workload",
+     "points": 2
+    },
+    {
+     "name": "Travel",
+     "points": 2
+    },
+    {
+     "name": "Pay",
+     "points": 1
+    },
+    {
+     "name": "Location",
+     "points": -3
+    }
+   ]
+  },
+  "down": "",
+  "copied": false,
+  "style": "",
+  "last_choice": false,
+  "city": "Melbourne",
+  "country": "Australia"
+ },
+ "/jobs/6/pay": "New IT graduates in Australia earned a median of A$80,000 a year in 2025 (QILT Graduate Outcomes Survey). That's for the occupation, not this ad.",
+ "/jobs/9": {
+  "id": 9,
+  "key": "paper kookaburra|junior web developer",
+  "fp": "junior web developer|help us build fast accessible websites for museums and galleries you will use javascript css and",
+  "source": "Adzuna",
+  "title": "Junior Web Developer",
+  "company": "Paper Kookaburra",
+  "place": "Melbourne",
+  "kind": "tech",
+  "posted": "2026-12-29",
+  "pay": "",
+  "url": "https://example.com/8940377272744279729",
+  "text": "Help us build fast, accessible websites for museums and galleries. You will use JavaScript, CSS and…",
+  "points": 4,
+  "why": [
+   "+3 junior title",
+   "+1 Melbourne"
+  ],
+  "warnings": [],
+  "status": "new",
+  "reason": "",
+  "found_at": 1798870283.5727823,
+  "decided_at": null,
+  "tries": 0,
+  "answer": null,
+  "label": null,
+  "fit": null,
+  "verdict": null,
+  "message": null,
+  "model": null,
+  "prompt_version": null,
+  "full_text": null,
+  "rank": null,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": null,
+  "message_cv": null,
+  "notes": [],
+  "rough": {
+   "rank": 64,
+   "verdict": "maybe",
+   "why": "Title and city fit.",
+   "start": 48,
+   "parts": [
+    {
+     "name": "Kind of work",
+     "points": 7
+    },
+    {
+     "name": "Junior level",
+     "points": 7
+    },
+    {
+     "name": "City",
+     "points": 2
+    }
+   ]
+  },
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": {
+   "rank": 64,
+   "verdict": "maybe",
+   "why": "Title and city fit.",
+   "start": 48,
+   "parts": [
+    {
+     "name": "Kind of work",
+     "points": 7
+    },
+    {
+     "name": "Junior level",
+     "points": 7
+    },
+    {
+     "name": "City",
+     "points": 2
+    }
+   ]
+  },
+  "down": "",
+  "copied": false,
+  "style": "",
+  "last_choice": false,
+  "city": "Melbourne",
+  "country": "Australia"
+ },
+ "/jobs/9/pay": "New IT graduates in Australia earned a median of A$80,000 a year in 2025 (QILT Graduate Outcomes Survey). That's for the occupation, not this ad.",
+ "/jobs/7": {
+  "id": 7,
+  "key": "fernway travel|full stack developer",
+  "fp": "full stack developer|12 month contract 450 520 per day react node and aws at least 2 years of experience building web apps",
+  "source": "Adzuna",
+  "title": "Full Stack Developer",
+  "company": "Fernway Travel",
+  "place": "Sydney",
+  "kind": "tech",
+  "posted": "2026-12-30",
+  "pay": "A$450-520 a day",
+  "url": "https://example.com/4393890809257732051",
+  "text": "12 month contract, $450 - $520 per day. React, Node and AWS. At least 2 years of experience building web apps.",
+  "points": 4,
+  "why": [
+   "+2 React/full stack",
+   "+2 Sydney"
+  ],
+  "warnings": [],
+  "status": "new",
+  "reason": "",
+  "found_at": 1798870283.5648105,
+  "decided_at": null,
+  "tries": 1,
+  "answer": {
+   "id": 7,
+   "day_to_day": "Rebuild a trip planner in React and Node, and look after it on AWS.",
+   "must_haves": [
+    {
+     "need": "React",
+     "quote": "12 month contract, $450 - $520 per day.",
+     "core": true,
+     "mark": "met",
+     "why": "used in paid work"
+    },
+    {
+     "need": "Node",
+     "quote": "12 month contract, $450 - $520 per day.",
+     "core": false,
+     "mark": "partly",
+     "why": "used in own projects"
+    },
+    {
+     "need": "AWS",
+     "quote": "12 month contract, $450 - $520 per day.",
+     "core": false,
+     "mark": "missing",
+     "why": "not in the profile"
+    }
+   ],
+   "years": 2,
+   "rejection": "Other applicants may have more years of paid work.",
+   "rejection_serious": false,
+   "against_feedback": "",
+   "fit": {
+    "work": "good",
+    "location": "not stated",
+    "workload": "good",
+    "travel": "good",
+    "pay": "good"
+   },
+   "effort": "high",
+   "deal_breaker": "",
+   "check_first": "Is the contract likely to be extended?",
+   "nice": []
+  },
+  "label": "Fair",
+  "fit": 4.5,
+  "verdict": "maybe",
+  "message": null,
+  "model": "demo",
+  "prompt_version": 9,
+  "full_text": "12 month contract, $450 - $520 per day. React, Node and AWS. At least 2 years of experience building web apps.",
+  "rank": 60,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": "",
+  "message_cv": null,
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": {
+   "start": 50,
+   "parts": [
+    {
+     "name": "Main skills",
+     "points": 10
+    },
+    {
+     "name": "Kind of work",
+     "points": 5
+    },
+    {
+     "name": "Job title and keywords",
+     "points": 4
+    },
+    {
+     "name": "Workload",
+     "points": 2
+    },
+    {
+     "name": "Travel",
+     "points": 2
+    },
+    {
+     "name": "Pay",
+     "points": 1
+    },
+    {
+     "name": "Other skills",
+     "points": -5
+    },
+    {
+     "name": "Years of experience",
+     "points": -9
+    }
+   ]
+  },
+  "down": "",
+  "copied": false,
+  "style": "",
+  "last_choice": false,
+  "city": "Sydney",
+  "country": "Australia"
+ },
+ "/jobs/7/pay": "Software programmers in Australia earned a median of about A$132,000 a year in May 2025, across all levels of experience (ABS). That's for the occupation, not this ad.",
+ "/jobs/12": {
+  "id": 12,
+  "key": "copper lane studio|web developer",
+  "fp": "web developer|part time 45 per hour build small websites for local shops mostly wordpress",
+  "source": "Adzuna",
+  "title": "Web Developer",
+  "company": "Copper Lane Studio",
+  "place": "Melbourne",
+  "kind": "tech",
+  "posted": "2026-12-29",
+  "pay": "A$45 an hour",
+  "url": "https://example.com/1029246306095569904",
+  "text": "Part-time, $45 per hour. Build small websites for local shops, mostly WordPress.",
+  "points": 1,
+  "why": [
+   "+1 Melbourne"
+  ],
+  "warnings": [],
+  "status": "new",
+  "reason": "",
+  "found_at": 1798870283.582572,
+  "decided_at": null,
+  "tries": 1,
+  "answer": {
+   "id": 12,
+   "day_to_day": "Build and update small WordPress sites for local shops.",
+   "must_haves": [
+    {
+     "need": "WordPress",
+     "quote": "Part-time, $45 per hour. Build small websites for",
+     "core": true,
+     "mark": "missing",
+     "why": "not in the profile"
+    },
+    {
+     "need": "CSS",
+     "quote": "Part-time, $45 per hour. Build small websites for",
+     "core": false,
+     "mark": "met",
+     "why": "used in paid work"
+    }
+   ],
+   "years": 0,
+   "rejection": "Other applicants may have more years of paid work.",
+   "rejection_serious": false,
+   "against_feedback": "",
+   "fit": {
+    "work": "bad",
+    "location": "good",
+    "workload": "good",
+    "travel": "good",
+    "pay": "bad"
+   },
+   "effort": "low",
+   "deal_breaker": "",
+   "check_first": "",
+   "nice": []
+  },
+  "label": "Long shot",
+  "fit": 2.0,
+  "verdict": "skip",
+  "message": null,
+  "model": "demo",
+  "prompt_version": 9,
+  "full_text": "Part-time, $45 per hour. Build small websites for local shops, mostly WordPress.",
+  "rank": 37,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": "",
+  "message_cv": null,
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": {
+   "start": 50,
+   "parts": [
+    {
+     "name": "Other skills",
+     "points": 6
+    },
+    {
+     "name": "Workload",
+     "points": 2
+    },
+    {
+     "name": "Travel",
+     "points": 2
+    },
+    {
+     "name": "Job title and keywords",
+     "points": -1
+    },
+    {
+     "name": "Pay",
+     "points": -2
+    },
+    {
+     "name": "Location",
+     "points": -3
+    },
+    {
+     "name": "Kind of work",
+     "points": -5
+    },
+    {
+     "name": "Main skills",
+     "points": -12
+    }
+   ]
+  },
+  "down": "not the kind of work you want",
+  "copied": false,
+  "style": "",
+  "last_choice": false,
+  "city": "Melbourne",
+  "country": "Australia"
+ },
+ "/jobs/12/pay": "Software programmers in Australia earned a median of about A$132,000 a year in May 2025, across all levels of experience (ABS). That's for the occupation, not this ad.",
+ "/jobs/1": {
+  "id": 1,
+  "key": "bluegum software|junior backend engineer",
+  "fp": "junior backend engineer|bluegum software",
+  "source": "Company site",
+  "title": "Junior Backend Engineer",
+  "company": "Bluegum Software",
+  "place": "Remote: Australia",
+  "kind": "tech",
+  "posted": "2027-01-02",
+  "pay": "",
+  "url": "https://example.com/1",
+  "text": "You will run Linux and Docker services with Python. We build booking software for clinics. You will write Python and React features with a small team, fix bugs and review code. Must have Kubernetes.",
+  "points": 8,
+  "why": [
+   "+3 junior title",
+   "+3 Python/React/Docker/Linux",
+   "+2 remote"
+  ],
+  "warnings": [],
+  "status": "applied",
+  "reason": "",
+  "found_at": 1798870283.5419893,
+  "decided_at": 1797833483.4691079,
+  "tries": 1,
+  "answer": {
+   "id": 1,
+   "day_to_day": "Build and run Python services in Docker with a remote team.",
+   "must_haves": [
+    {
+     "need": "Python",
+     "quote": "You will run Linux and Docker services with",
+     "core": true,
+     "mark": "met",
+     "why": "used in paid work"
+    },
+    {
+     "need": "Docker",
+     "quote": "You will run Linux and Docker services with",
+     "core": false,
+     "mark": "met",
+     "why": "used in paid work"
+    },
+    {
+     "need": "Linux",
+     "quote": "You will run Linux and Docker services with",
+     "core": false,
+     "mark": "met",
+     "why": "used in paid work"
+    }
+   ],
+   "years": 0,
+   "rejection": "Other applicants may have more years of paid work.",
+   "rejection_serious": false,
+   "against_feedback": "",
+   "fit": {
+    "work": "good",
+    "location": "good",
+    "workload": "good",
+    "travel": "good",
+    "pay": "good"
+   },
+   "effort": "low",
+   "deal_breaker": "",
+   "check_first": "",
+   "nice": []
+  },
+  "label": "Good",
+  "fit": 5.0,
+  "verdict": "apply",
+  "message": "Hi, I'm applying for the Junior Backend Engineer role. The work is close to what I did in my last job, where I built features in Python and React for a booking system that staff used every day.\n\nI wrote the REST APIs behind it, fixed bugs that staff reported, and reviewed changes with another developer. I also moved its slowest report to a background job.\n\nI haven't written many automated tests in paid work. I use pytest in my own projects.",
+  "model": "demo",
+  "prompt_version": 9,
+  "full_text": null,
+  "rank": 90,
+  "pack": {
+   "answers": [
+    {
+     "question": "Work rights",
+     "answer": "Yes, I can work in Australia.",
+     "guess": false
+    }
+   ]
+  },
+  "outcome": "interview",
+  "interview_at": 1798870283.7368853,
+  "followed_at": null,
+  "prep": {
+   "questions": [
+    {
+     "question": "Tell me about something you built with Python.",
+     "say": "I built REST APIs in Python and React at work.",
+     "proof": "Used at work: Python, React, REST APIs."
+    },
+    {
+     "question": "How have you used AWS?",
+     "say": "",
+     "proof": ""
+    }
+   ],
+   "ask": [
+    "What would I work on in the first month?"
+   ]
+  },
+  "cv": null,
+  "keep": null,
+  "answer_cv": "",
+  "message_cv": "",
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "progress": {
+   "text": "Interview",
+   "due": false,
+   "order": 1
+  },
+  "follow_up": "Hi,\n\nI applied for the Junior Backend Engineer role at Bluegum Software on 21 December. Have you started looking at applications yet? I can send more about my projects if that helps.\n\nThanks,",
+  "score": {
+   "start": 50,
+   "parts": [
+    {
+     "name": "Main skills",
+     "points": 10
+    },
+    {
+     "name": "Other skills",
+     "points": 10
+    },
+    {
+     "name": "Job title and keywords",
+     "points": 7
+    },
+    {
+     "name": "Kind of work",
+     "points": 5
+    },
+    {
+     "name": "Location",
+     "points": 3
+    },
+    {
+     "name": "Workload",
+     "points": 2
+    },
+    {
+     "name": "Travel",
+     "points": 2
+    },
+    {
+     "name": "Pay",
+     "points": 1
+    }
+   ]
+  },
+  "down": "",
+  "copied": false,
+  "style": "Remote",
+  "last_choice": false,
+  "city": "",
+  "country": "Australia"
+ },
+ "/jobs/1/pay": "New IT graduates in Australia earned a median of A$80,000 a year in 2025 (QILT Graduate Outcomes Survey). That's for the occupation, not this ad.",
+ "/jobs/10": {
+  "id": 10,
+  "key": "tidewater energy|support engineer",
+  "fp": "support engineer|permanent 75 000 82 000 per year help customers with our api read logs and write small python scripts on linux",
+  "source": "Adzuna",
+  "title": "Support Engineer",
+  "company": "Tidewater Energy",
+  "place": "Melbourne",
+  "kind": "tech",
+  "posted": "2026-12-31",
+  "pay": "A$75,000-82,000 a year",
+  "url": "https://example.com/7226981483077027578",
+  "text": "Permanent. $75,000 - $82,000 per year. Help customers with our API, read logs and write small Python scripts on Linux.",
+  "points": 3,
+  "why": [
+   "+2 Python/Linux",
+   "+1 Melbourne"
+  ],
+  "warnings": [],
+  "status": "applied",
+  "reason": "",
+  "found_at": 1798870283.575826,
+  "decided_at": 1798092683.4691079,
+  "tries": 1,
+  "answer": {
+   "id": 10,
+   "day_to_day": "Answer customers' API questions, read logs and write small scripts.",
+   "must_haves": [
+    {
+     "need": "Python",
+     "quote": "Permanent. $75,000 - $82,000 per year. Help customers",
+     "core": true,
+     "mark": "met",
+     "why": "used in paid work"
+    },
+    {
+     "need": "Linux",
+     "quote": "Permanent. $75,000 - $82,000 per year. Help customers",
+     "core": false,
+     "mark": "met",
+     "why": "used in paid work"
+    },
+    {
+     "need": "Customer support",
+     "quote": "Permanent. $75,000 - $82,000 per year. Help customers",
+     "core": false,
+     "mark": "partly",
+     "why": "used in own projects"
+    }
+   ],
+   "years": 0,
+   "rejection": "Other applicants may have more years of paid work.",
+   "rejection_serious": false,
+   "against_feedback": "",
+   "fit": {
+    "work": "good",
+    "location": "good",
+    "workload": "good",
+    "travel": "good",
+    "pay": "good"
+   },
+   "effort": "low",
+   "deal_breaker": "",
+   "check_first": "",
+   "nice": []
+  },
+  "label": "Good",
+  "fit": 4.0,
+  "verdict": "apply",
+  "message": "Hi, I'm applying for the Support Engineer role. The work is close to what I did in my last job, where I built features in Python and React for a booking system that staff used every day.\n\nI wrote the REST APIs behind it, fixed bugs that staff reported, and reviewed changes with another developer. I also moved its slowest report to a background job.\n\nI haven't written many automated tests in paid work. I use pytest in my own projects.",
+  "model": "demo",
+  "prompt_version": 9,
+  "full_text": "Permanent. $75,000 - $82,000 per year. Help customers with our API, read logs and write small Python scripts on Linux.",
+  "rank": 74,
+  "pack": {
+   "answers": [
+    {
+     "question": "Work rights",
+     "answer": "Yes, I can work in Australia.",
+     "guess": false
+    }
+   ]
+  },
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": "",
+  "message_cv": "",
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "progress": {
+   "text": "Applied 9 days ago. Follow up now",
+   "due": true,
+   "order": 2
+  },
+  "follow_up": "Hi,\n\nI applied for the Support Engineer role at Tidewater Energy on 24 December. Have you started looking at applications yet? I can send more about my projects if that helps.\n\nThanks,",
+  "score": {
+   "start": 50,
+   "parts": [
+    {
+     "name": "Main skills",
+     "points": 10
+    },
+    {
+     "name": "Other skills",
+     "points": 5
+    },
+    {
+     "name": "Kind of work",
+     "points": 5
+    },
+    {
+     "name": "Workload",
+     "points": 2
+    },
+    {
+     "name": "Travel",
+     "points": 2
+    },
+    {
+     "name": "Job title and keywords",
+     "points": 2
+    },
+    {
+     "name": "Pay",
+     "points": 1
+    },
+    {
+     "name": "Location",
+     "points": -3
+    }
+   ]
+  },
+  "down": "",
+  "copied": false,
+  "style": "",
+  "last_choice": false,
+  "city": "Melbourne",
+  "country": "Australia"
+ },
+ "/jobs/10/pay": null,
+ "/jobs/11": {
+  "id": 11,
+  "key": "saltbush analytics|data analyst",
+  "fp": "data analyst|full time hybrid power bi dashboards and sql for retail clients",
+  "source": "Adzuna",
+  "title": "Data Analyst",
+  "company": "Saltbush Analytics",
+  "place": "Sydney",
+  "kind": "tech",
+  "posted": "2026-12-28",
+  "pay": "",
+  "url": "https://example.com/6071382780113221910",
+  "text": "Full-time, hybrid. Power BI dashboards and SQL for retail clients.",
+  "points": 5,
+  "why": [
+   "+1 SQL",
+   "+2 Sydney",
+   "+2 hybrid"
+  ],
+  "warnings": [],
+  "status": "applied",
+  "reason": "",
+  "found_at": 1798870283.579138,
+  "decided_at": 1798697483.4691079,
+  "tries": 1,
+  "answer": {
+   "id": 11,
+   "day_to_day": "Make Power BI dashboards for shops and explain them to clients.",
+   "must_haves": [
+    {
+     "need": "SQL",
+     "quote": "Full-time, hybrid. Power BI dashboards and SQL for",
+     "core": true,
+     "mark": "partly",
+     "why": "used in own projects"
+    },
+    {
+     "need": "Power BI",
+     "quote": "Full-time, hybrid. Power BI dashboards and SQL for",
+     "core": false,
+     "mark": "missing",
+     "why": "not in the profile"
+    }
+   ],
+   "years": 0,
+   "rejection": "Other applicants may have more years of paid work.",
+   "rejection_serious": false,
+   "against_feedback": "",
+   "fit": {
+    "work": "not stated",
+    "location": "good",
+    "workload": "good",
+    "travel": "good",
+    "pay": "not stated"
+   },
+   "effort": "low",
+   "deal_breaker": "",
+   "check_first": "",
+   "nice": []
+  },
+  "label": "Fair",
+  "fit": 4.0,
+  "verdict": "maybe",
+  "message": null,
+  "model": "demo",
+  "prompt_version": 9,
+  "full_text": "Full-time, hybrid. Power BI dashboards and SQL for retail clients.",
+  "rank": 56,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": "",
+  "message_cv": null,
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "progress": {
+   "text": "Applied 2 days ago",
+   "due": false,
+   "order": 3
+  },
+  "follow_up": "Hi,\n\nI applied for the Data Analyst role at Saltbush Analytics on 31 December. Have you started looking at applications yet? I can send more about my projects if that helps.\n\nThanks,",
+  "score": {
+   "start": 50,
+   "parts": [
+    {
+     "name": "Job title and keywords",
+     "points": 6
+    },
+    {
+     "name": "Location",
+     "points": 3
+    },
+    {
+     "name": "Workload",
+     "points": 2
+    },
+    {
+     "name": "Travel",
+     "points": 1
+    },
+    {
+     "name": "Other skills",
+     "points": -6
+    }
+   ]
+  },
+  "down": "",
+  "copied": false,
+  "style": "Hybrid",
+  "last_choice": false,
+  "city": "Sydney",
+  "country": "Australia"
+ },
+ "/jobs/11/pay": null,
+ "/jobs/16": {
+  "id": 16,
+  "key": "night desk it|junior systems administrator",
+  "fp": "junior systems administrator|night shifts on a rotating roster",
+  "source": "Adzuna",
+  "title": "Junior Systems Administrator",
+  "company": "Night Desk IT",
+  "place": "Sydney",
+  "kind": "tech",
+  "posted": "2026-12-31",
+  "pay": "",
+  "url": "https://example.com/5191149761032061048",
+  "text": "Night shifts on a rotating roster.",
+  "points": 5,
+  "why": [
+   "+3 junior title",
+   "+2 Sydney"
+  ],
+  "warnings": [
+   "demanding"
+  ],
+  "status": "removed",
+  "reason": "physical work, nights or lots of travel",
+  "found_at": 1798870283.5954933,
+  "decided_at": null,
+  "tries": 0,
+  "answer": null,
+  "label": null,
+  "fit": null,
+  "verdict": null,
+  "message": null,
+  "model": null,
+  "prompt_version": null,
+  "full_text": null,
+  "rank": null,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": null,
+  "message_cv": null,
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": null,
+  "down": "",
+  "copied": false,
+  "style": "",
+  "last_choice": false,
+  "city": "Sydney",
+  "country": "Australia"
+ },
+ "/jobs/16/pay": "New IT graduates in Australia earned a median of A$80,000 a year in 2025 (QILT Graduate Outcomes Survey). That's for the occupation, not this ad.",
+ "/jobs/15": {
+  "id": 15,
+  "key": "northbank telecom|junior field technician",
+  "fp": "junior field technician|install equipment at customer sites",
+  "source": "Adzuna",
+  "title": "Junior Field Technician",
+  "company": "Northbank Telecom",
+  "place": "Melbourne",
+  "kind": "",
+  "posted": "2026-12-31",
+  "pay": "",
+  "url": "https://example.com/9209381990121872701",
+  "text": "Install equipment at customer sites.",
+  "points": 1,
+  "why": [
+   "+3 junior title",
+   "-3 not tech",
+   "+1 Melbourne"
+  ],
+  "warnings": [],
+  "status": "removed",
+  "reason": "title says field technician",
+  "found_at": 1798870283.5920863,
+  "decided_at": null,
+  "tries": 0,
+  "answer": null,
+  "label": null,
+  "fit": null,
+  "verdict": null,
+  "message": null,
+  "model": null,
+  "prompt_version": null,
+  "full_text": null,
+  "rank": null,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": null,
+  "message_cv": null,
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": null,
+  "down": "",
+  "copied": false,
+  "style": "",
+  "last_choice": true,
+  "city": "Melbourne",
+  "country": "Australia"
+ },
+ "/jobs/15/pay": null,
+ "/jobs/14": {
+  "id": 14,
+  "key": "old mill foods|software developer",
+  "fp": "software developer|minimum 6 years experience in java",
+  "source": "Adzuna",
+  "title": "Software Developer",
+  "company": "Old Mill Foods",
+  "place": "Sydney",
+  "kind": "tech",
+  "posted": "2026-12-30",
+  "pay": "",
+  "url": "https://example.com/4758021711853673609",
+  "text": "Minimum 6 years experience in Java.",
+  "points": -5,
+  "why": [
+   "+1 Java",
+   "+2 Sydney",
+   "-5 6+ years",
+   "-3 wants experience"
+  ],
+  "warnings": [],
+  "status": "removed",
+  "reason": "6+ years",
+  "found_at": 1798870283.5886314,
+  "decided_at": null,
+  "tries": 0,
+  "answer": null,
+  "label": null,
+  "fit": null,
+  "verdict": null,
+  "message": null,
+  "model": null,
+  "prompt_version": null,
+  "full_text": null,
+  "rank": null,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": null,
+  "message_cv": null,
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": null,
+  "down": "",
+  "copied": false,
+  "style": "",
+  "last_choice": false,
+  "city": "Sydney",
+  "country": "Australia"
+ },
+ "/jobs/14/pay": "Software programmers in Australia earned a median of about A$132,000 a year in May 2025, across all levels of experience (ABS). That's for the occupation, not this ad.",
+ "/jobs/13": {
+  "id": 13,
+  "key": "tidewater energy|senior platform engineer",
+  "fp": "senior platform engineer|lead our platform team",
+  "source": "Adzuna",
+  "title": "Senior Platform Engineer",
+  "company": "Tidewater Energy",
+  "place": "Sydney",
+  "kind": "tech",
+  "posted": "2027-01-01",
+  "pay": "",
+  "url": "https://example.com/3663341725230456090",
+  "text": "Lead our platform team.",
+  "points": 2,
+  "why": [
+   "+2 Sydney"
+  ],
+  "warnings": [],
+  "status": "removed",
+  "reason": "title says senior",
+  "found_at": 1798870283.5856955,
+  "decided_at": null,
+  "tries": 0,
+  "answer": null,
+  "label": null,
+  "fit": null,
+  "verdict": null,
+  "message": null,
+  "model": null,
+  "prompt_version": null,
+  "full_text": null,
+  "rank": null,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": null,
+  "message_cv": null,
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": null,
+  "down": "",
+  "copied": false,
+  "style": "",
+  "last_choice": false,
+  "city": "Sydney",
+  "country": "Australia"
+ },
+ "/jobs/13/pay": null,
+ "/jobs/3": {
+  "id": 3,
+  "key": "helpdesk co|customer support associate",
+  "fp": "customer support associate|you must be based in united states we build booking software for clinics you will write python and react features with a small team fix bugs and revie",
+  "source": "Himalayas",
+  "title": "Customer Support Associate",
+  "company": "Helpdesk Co",
+  "place": "Remote: Australia only",
+  "kind": "remote",
+  "posted": "2027-01-02",
+  "pay": "",
+  "url": "https://example.com/helpdesk",
+  "text": "You must be based in the United States. We build booking software for clinics. You will write Python and React features with a small team, fix bugs and review code.",
+  "points": 5,
+  "why": [
+   "+3 junior title",
+   "-2 not tech",
+   "+2 Python/React",
+   "+2 remote"
+  ],
+  "warnings": [],
+  "status": "removed",
+  "reason": "work rights elsewhere",
+  "found_at": 1798870283.5486135,
+  "decided_at": null,
+  "tries": 0,
+  "answer": null,
+  "label": null,
+  "fit": null,
+  "verdict": null,
+  "message": null,
+  "model": null,
+  "prompt_version": null,
+  "full_text": null,
+  "rank": null,
+  "pack": null,
+  "outcome": null,
+  "interview_at": null,
+  "followed_at": null,
+  "prep": null,
+  "cv": null,
+  "keep": null,
+  "answer_cv": null,
+  "message_cv": null,
+  "notes": [],
+  "rough": null,
+  "old": {
+   "match": false,
+   "letter": false,
+   "cv": false
+  },
+  "score": null,
+  "down": "",
+  "copied": false,
+  "style": "Remote",
+  "last_choice": false,
+  "city": "",
+  "country": "Australia"
+ },
+ "/jobs/3/pay": null,
+ "written": {
+  "letters": {
+   "2": "Hi, I'm applying for the Junior React Developer role at Farview. The work is close to what I did in my last job, where I built features in Python and React for a booking system that staff used every day.\n\nI wrote the REST APIs behind it, fixed bugs that staff reported, and reviewed changes with another developer. I also moved its slowest report to a background job.\n\nI haven't written many automated tests in paid work. I use pytest in my own projects.",
+   "4": "Hi, I'm applying for the Junior Python Developer role at Harbour Health. The work is close to what I did in my last job, where I built features in Python and React for a booking system that staff used every day.\n\nI wrote the REST APIs behind it, fixed bugs that staff reported, and reviewed changes with another developer. I also moved its slowest report to a background job.\n\nI haven't written many automated tests in paid work. I use pytest in my own projects.",
+   "5": "Hi, I'm applying for the Junior Full Stack Developer role at Lantern Learning. The work is close to what I did in my last job, where I built features in Python and React for a booking system that staff used every day.\n\nI wrote the REST APIs behind it, fixed bugs that staff reported, and reviewed changes with another developer. I also moved its slowest report to a background job.\n\nI haven't written many automated tests in paid work. I use pytest in my own projects.",
+   "6": "Hi, I'm applying for the Graduate Software Engineer role at Pocket Ledger. The work is close to what I did in my last job, where I built features in Python and React for a booking system that staff used every day.\n\nI wrote the REST APIs behind it, fixed bugs that staff reported, and reviewed changes with another developer. I also moved its slowest report to a background job.\n\nI haven't written many automated tests in paid work. I use pytest in my own projects.",
+   "7": "Hi, I'm applying for the Full Stack Developer role at Fernway Travel. The work is close to what I did in my last job, where I built features in Python and React for a booking system that staff used every day.\n\nI wrote the REST APIs behind it, fixed bugs that staff reported, and reviewed changes with another developer. I also moved its slowest report to a background job.\n\nI haven't written many automated tests in paid work. I use pytest in my own projects.",
+   "12": "Hi, I'm applying for the Web Developer role at Copper Lane Studio. The work is close to what I did in my last job, where I built features in Python and React for a booking system that staff used every day.\n\nI wrote the REST APIs behind it, fixed bugs that staff reported, and reviewed changes with another developer. I also moved its slowest report to a background job.\n\nI haven't written many automated tests in paid work. I use pytest in my own projects."
+  },
+  "changes": [
+   {
+    "was": "Built features in Python and React for a booking system that staff used every day.",
+    "now": "Built Python and React features for a booking system staff used every day."
+   },
+   {
+    "was": "Wrote REST APIs with FastAPI and PostgreSQL, and moved the slowest report to a background job.",
+    "now": "Wrote REST APIs with FastAPI and PostgreSQL. Moved the slowest report to a background job."
+   }
+  ]
+ }
+}

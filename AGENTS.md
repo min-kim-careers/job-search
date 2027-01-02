@@ -63,6 +63,7 @@ Use the API at the dashboard's address: `http://localhost:5174/api`, or this com
 | `web/state/` | What those parts share, and what their buttons do: `app` (the server's status, requests, toasts), `view` (the list, filters, ticks, Undo), `panel` (the open job), `prefs` (Settings and the schedule), `chat` (Ask AI), and `text.js` (fixed words, dates and pay). Each is one object, so a part writes `panel.job` or `view.tab`. Put new code with what it's about, not in `App.svelte` |
 | `web/lib/` | `web/lib/ui/` is generated shadcn-svelte code: don't edit it, except `sidebar` and `sheet`, which are cut down and changed for the Ask panel (see `sidebar/constants.js`) (add more with `pnpm exec shadcn-svelte add <name>` in the web container) |
 | `test_app.py` | Offline tests with made-up ads, and the demo |
+| `web/demo/` | The public demo, with no server: `server.js` answers the page's requests in the browser, from made-up jobs in `data.json` and sample files. Its pretend runs copy the real ones, so change them together. `web/main.js` only loads it in `--mode demo`. `functions/` lets in visitors from Australia only |
 
 Private, ignored by git: `.env` (keys), `keys.local.json` (keys typed in the setup, used before those in `.env`), `profile.local.md` (what the owner wants) and `resume.local.md` (made from the resume they added; both sent to the AI, so no name or contact details), `resume.local.docx` (the resume itself, never sent), `settings.local.json` (countries, pay, companies to skip, words to keep out of messages), `data/` (database, backups and `claude/` and `gemini/`, full logins).
 
@@ -78,6 +79,11 @@ Demo with made-up ads (runs are off, real data isn't touched):
 docker compose -f compose.dev.yml exec api python test_app.py demo
 DB_PATH=data/demo.db docker compose -f compose.dev.yml up -d
 docker compose -f compose.dev.yml up -d                                # back to the real data
+```
+Public demo, published by hand on Cloudflare Pages. Only when the owner asks:
+```bash
+docker compose -f compose.dev.yml exec web pnpm exec vite build --mode demo
+cd web/demo && npx wrangler pages deploy ../dist --project-name job-search-copilot --branch main   # from here, or functions/ is left out and every country gets in
 ```
 After changing `.env`, run `up -d` again. Saving a `.py` file restarts the server and cuts off a run in progress, so check the log first.
 

@@ -87,7 +87,7 @@
           <div role="group" aria-label={heading} class="flex w-full min-w-0 flex-col items-start gap-1.5">
             <p class="text-xs font-medium {muted}">{heading}</p>
             {#each chat.allIdeas ? group : group.slice(0, few) as idea (idea.text)}
-              <Button variant="secondary" size="sm" class="h-auto max-w-full shrink-0 py-1.5 text-left whitespace-normal" {title} disabled={app.status.demo || chat.asking} onclick={() => useIdea(idea)}>{#if !idea.find}{@render ai()}{/if}<span class="min-w-0 break-words">{idea.text}</span></Button>
+              <Button variant="secondary" size="sm" class="h-auto max-w-full shrink-0 py-1.5 text-left whitespace-normal" {title} disabled={app.locked || chat.asking} onclick={() => useIdea(idea)}>{#if !idea.find}{@render ai()}{/if}<span class="min-w-0 break-words">{idea.text}</span></Button>
             {/each}
           </div>
         {/if}
@@ -102,7 +102,7 @@
         {/each}
       </div>{/if}
       <div class="flex items-end gap-2">
-        <textarea rows="1" maxlength="30000" aria-label="Ask AI" placeholder={chat.value ? "" : chat.chosen?.hint ?? (panel.openId ? "Ask about this job" : "Ask anything")} disabled={app.status.demo} bind:value={chat.typed} bind:this={chat.box} onkeydown={boxKey}
+        <textarea rows="1" maxlength="30000" aria-label="Ask AI" placeholder={chat.value ? "" : chat.chosen?.hint ?? (panel.openId ? "Ask about this job" : "Ask anything")} disabled={app.locked} bind:value={chat.typed} bind:this={chat.box} onkeydown={boxKey}
           class="field-sizing-content max-h-[min(12rem,30dvh)] min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 placeholder-shown:whitespace-nowrap placeholder-shown:overflow-hidden md:py-1.5 text-base outline-none md:text-sm"></textarea>
         <div class="flex shrink-0 items-center gap-1.5">
           {#if app.status.models && !app.status.demo}

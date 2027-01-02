@@ -29,7 +29,7 @@
   {#if app.getting}
     <span role="status" class="whitespace-nowrap"><Spinner class="mr-1.5" /><span class="max-sm:sr-only">Getting new jobs… </span>{#if app.status.progress != null}{Math.round(app.status.progress * 100)}%{/if}</span>{@render stop()}
   {:else if !app.status.fetch_at}
-    <Button size="sm" class="max-sm:px-2" variant={view.matchable.length ? "outline" : "default"} title="{app.status.fetched_at ? `Last run ${dayTime(app.status.fetched_at)}. ` : ""}Adds jobs without matching them{app.status.alerts ? `. ${uses(app.status.alerts)}` : ""}" disabled={app.status.demo || app.status.running} onclick={() => run("Get new jobs", "/run")}><RefreshCw class="size-4" aria-hidden="true" />{@render jobsLabel()}</Button>
+    <Button size="sm" class="max-sm:px-2" variant={view.matchable.length ? "outline" : "default"} title="{app.status.fetched_at ? `Last run ${dayTime(app.status.fetched_at)}. ` : ""}Adds jobs without matching them{app.status.alerts ? `. ${uses(app.status.alerts)}` : ""}" disabled={app.locked || app.status.running} onclick={() => run("Get new jobs", "/run")}><RefreshCw class="size-4" aria-hidden="true" />{@render jobsLabel()}</Button>
   {:else}{@render jobsMenu()}{/if}
 {/snippet}
 

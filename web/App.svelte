@@ -101,7 +101,7 @@
 <main inert={app.status.setup} class="mx-auto flex h-dvh min-w-0 max-w-7xl flex-1 flex-col gap-3 p-4 font-sans">
   <TopBar />
 
-  {#if app.status.demo}<p class="rounded-lg bg-accent px-3 py-2 text-sm">These ads are made up.</p>{/if}
+  {#if app.status.demo}<p class="rounded-lg bg-accent px-3 py-2 text-sm">Demo with made-up jobs. Refresh to reset.</p>{/if}
 
   {#if wide.current}
     <!-- drag the line between them. The browser remembers the widths -->

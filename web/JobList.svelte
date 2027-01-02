@@ -148,8 +148,8 @@
       {@const idle = !view.tickedJobs.length && !view.skipping}
       {@const grey = idle ? "cursor-not-allowed opacity-50 hover:bg-background active:not-aria-[haspopup]:translate-y-0 dark:hover:bg-input/30" : ""}
       <div class="ml-auto flex shrink-0 items-center gap-2">
-        <Button variant={idle ? "outline" : "default"} size="sm" class="tabular-nums {grey}" title={idle ? "Tick jobs to match them" : app.status.running ? "Wait until this run ends" : view.matchTitle} aria-disabled={idle || undefined} disabled={!idle && (app.status.demo || app.status.running || view.skipping || !view.matchable.length)} onclick={() => idle || matchTicked()}>{@render ai()}{idle ? "Match" : app.status.running ? "Busy" : view.matchLabel}</Button>
-        <Button variant="outline" size="sm" class={grey} title={idle ? "Tick jobs to skip them" : "Move to Skipped"} aria-disabled={idle || undefined} disabled={!idle && (app.status.demo || view.skipping)} onclick={() => idle || skipTicked()}>{#if view.skipping}{@render busy("Skipping…")}{:else}Skip{/if}</Button>
+        <Button variant={idle ? "outline" : "default"} size="sm" class="tabular-nums {grey}" title={idle ? "Tick jobs to match them" : app.status.running ? "Wait until this run ends" : view.matchTitle} aria-disabled={idle || undefined} disabled={!idle && (app.locked || app.status.running || view.skipping || !view.matchable.length)} onclick={() => idle || matchTicked()}>{@render ai()}{idle ? "Match" : app.status.running ? "Busy" : view.matchLabel}</Button>
+        <Button variant="outline" size="sm" class={grey} title={idle ? "Tick jobs to skip them" : "Move to Skipped"} aria-disabled={idle || undefined} disabled={!idle && (app.locked || view.skipping)} onclick={() => idle || skipTicked()}>{#if view.skipping}{@render busy("Skipping…")}{:else}Skip{/if}</Button>
       </div>
     {/if}
   </div>

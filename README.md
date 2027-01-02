@@ -1,5 +1,7 @@
 # Job Search Copilot
 
+**[Live demo](https://job-search-copilot.pages.dev)** with made-up jobs. There is nothing to sign in to, and no real AI. It only opens in Australia.
+
 Reading job ads takes hours, and most of them don't suit me. This app collects new ads, removes clear mismatches with plain rules, and has an AI compare the ones I pick with my resume. I look at a short, sorted list and decide what to apply for. It never contacts an employer.
 
 Apps like this already exist, but I didn't want to give my details to job search companies, and I like building my own tools. So I made one that fits how I look for work. It runs on a small PC at home, and my data is stored there. My resume only goes to the AI provider I choose, when it matches a job, writes for me or answers my questions about jobs. Its first live run took under 7 minutes and found 264 different jobs. Plain rules removed 154 of them before the AI read anything.
@@ -86,7 +88,7 @@ docker compose -f compose.dev.yml exec api python test_app.py demo
 DB_PATH=data/demo.db docker compose -f compose.dev.yml up -d
 ```
 
-There are 113 offline tests, which use made-up ads and contact nothing. They run with `docker compose -f compose.dev.yml exec api python test_app.py`.
+There are 116 offline tests, which use made-up ads and contact nothing. They run with `docker compose -f compose.dev.yml exec api python test_app.py`.
 
 <details>
 <summary><b>Use it for real</b></summary>

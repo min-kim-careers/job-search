@@ -125,7 +125,7 @@
               {#if hasScore(panel.job) && panel.job.score}{@render score()}{/if}{#if estimate(panel.job)}<span class={muted}>{estimate(panel.job)}</span>{/if}
               {#if panel.redo.match}<span class="text-warning">Old resume</span>{/if}
             </div>
-            {#if !panel.cutOff || panel.redo.match || ((panel.matchingHere || panel.queuedHere) && panel.pastedIn !== panel.job.id)}{@const now = (panel.matchingHere || panel.queuedHere) && panel.pastedIn !== panel.job.id}<span class="flex items-center gap-2">{#if now}{@render cancel("sm")}{/if}<Button variant={panel.redo.match ? "outline" : "ghost"} size="sm" class="max-sm:px-1 {panel.redo.match ? "" : muted} {now ? "disabled:opacity-100" : ""}" title="{panel.redo.match ? "Uses your new resume" : "Read this ad again"}. {uses(app.used.check)}" disabled={app.status.demo || panel.matchingHere || panel.queuedHere} onclick={() => match()}>{#if now}{@render matchState()}{:else}{@render ai()}Match again{/if}</Button></span>{/if}
+            {#if !panel.cutOff || panel.redo.match || ((panel.matchingHere || panel.queuedHere) && panel.pastedIn !== panel.job.id)}{@const now = (panel.matchingHere || panel.queuedHere) && panel.pastedIn !== panel.job.id}<span class="flex items-center gap-2">{#if now}{@render cancel("sm")}{/if}<Button variant={panel.redo.match ? "outline" : "ghost"} size="sm" class="max-sm:px-1 {panel.redo.match ? "" : muted} {now ? "disabled:opacity-100" : ""}" title="{panel.redo.match ? "Uses your new resume" : "Read this ad again"}. {uses(app.used.check)}" disabled={app.locked || panel.matchingHere || panel.queuedHere} onclick={() => match()}>{#if now}{@render matchState()}{:else}{@render ai()}Match again{/if}</Button></span>{/if}
           </div>
           <!-- a poor match can have more points than a better one, so say why -->
           {#if panel.job.down}<p class="text-destructive"><b>Marked down:</b> {panel.job.down}</p>{/if}
@@ -148,7 +148,7 @@
         {#if panel.job.copied || panel.cutOff}
           <span class="relative inline-flex"><Button variant="outline" class="pr-9 pl-2.5" aria-label={app.copied === "bookmarklet" ? "Bookmarklet copied" : "Copy bookmarklet"} title="Copies whole job pages in one click" onclick={() => copy("bookmarklet", bookmarklet)}>{#if app.copied === "bookmarklet"}<Check class="size-4" />{:else}<Bookmark class="size-4" />{/if}</Button>{@render info("Press the icon, then paste as the URL of a new browser bookmark. Click that on a job's page, then paste below.")}</span>
         {/if}
-        {#if !panel.cutOff && (!a || panel.job.rough) && panel.shownForm !== "check"}<Button variant="outline" class={panel.matchingHere || panel.queuedHere ? "disabled:opacity-100" : ""} title="See how well this job suits you. {uses(app.used.check)}" disabled={app.status.demo || panel.matchingHere || panel.queuedHere} onclick={() => match()}>{#if panel.matchingHere || panel.queuedHere}{@render matchState()}{:else}{@render ai()}Match to my resume{/if}</Button>{#if panel.matchingHere || panel.queuedHere}{@render cancel()}{/if}{/if}
+        {#if !panel.cutOff && (!a || panel.job.rough) && panel.shownForm !== "check"}<Button variant="outline" class={panel.matchingHere || panel.queuedHere ? "disabled:opacity-100" : ""} title="See how well this job suits you. {uses(app.used.check)}" disabled={app.locked || panel.matchingHere || panel.queuedHere} onclick={() => match()}>{#if panel.matchingHere || panel.queuedHere}{@render matchState()}{:else}{@render ai()}Match to my resume{/if}</Button>{#if panel.matchingHere || panel.queuedHere}{@render cancel()}{/if}{/if}
       </div>{/if}
       {#if panel.copyHere}{@render copyAlert()}{/if}
       {@render jobForm("check")}
@@ -165,7 +165,7 @@
         </div>
       {/if}
       {#if view.tab === "applied"}
-        <Button variant="outline" class={panel.busyWith === "prep" ? "disabled:opacity-100" : ""} title="Likely questions, with answers from your resume. {uses(app.used.prep)}" disabled={app.status.running || app.status.demo} onclick={() => runHere("prep")}>{#if panel.busyWith === "prep"}{@render busy("Writing…")}{:else}{@render ai()}Interview practice{/if}</Button>
+        <Button variant="outline" class={panel.busyWith === "prep" ? "disabled:opacity-100" : ""} title="Likely questions, with answers from your resume. {uses(app.used.prep)}" disabled={app.status.running || app.locked} onclick={() => runHere("prep")}>{#if panel.busyWith === "prep"}{@render busy("Writing…")}{:else}{@render ai()}Interview practice{/if}</Button>
       {/if}
       {#if panel.job.prep}
         <div class="space-y-3 rounded-lg border p-3 text-sm">

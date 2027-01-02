@@ -29,7 +29,7 @@ class Panel {
   redo = $derived(view.toReview && this.job?.old ? this.job.old : {}) // what is old in the open job. Not once applied: what was sent stays as it is
   copyHere = $derived(this.shownForm === "check" && this.written.trim() ? isCopy(this.written) : !!this.job?.copied) // the pasted ad, or else the saved one
   // a letter and a resume both need the whole ad
-  cantWrite = $derived(app.status.running || app.status.demo || !app.status.cv || this.cutOff)
+  cantWrite = $derived(app.status.running || app.locked || !app.status.cv || this.cutOff)
 }
 export const panel = new Panel()
 

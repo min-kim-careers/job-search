@@ -10,6 +10,7 @@ import { chat } from "./chat.svelte.js"
 class App {
   status = $state({ counts: {} })
   error = $state("")
+  locked = $derived(!!this.status.demo && !this.status.site) // a demo without the public site's pretend runs: nothing that uses AI can be pressed
   used = $derived(this.status.ai?.uses ?? {}) // { what it does: tokens }. batch: for each job
   getting = $derived(this.status.running && this.status.step === "Getting new jobs") // the step's name in daily.py
   otherRun = $derived(this.status.running && !this.getting && !this.checking && !this.matching && !panel.busyWith && !matchIds(this.status).length) // one whose progress shows nowhere else, so it's in the top bar
