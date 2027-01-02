@@ -5,7 +5,7 @@
   // account: the saved address, to show
   // test: tests the saved keys again. result: how the last test went, { result, text, at }. For all but Claude
   import { Button } from "$lib/ui/button"
-  import Spinner from "./Spinner.svelte"
+  import Spinner from "../shared/Spinner.svelte"
   import { Input } from "$lib/ui/input"
   let { name, saved, installed = true, keys = $bindable(), copy, copied, save, test, remove, removing, result, account } = $props()
   const COMMAND = "docker compose -f compose.dev.yml exec api python onboarding.py"

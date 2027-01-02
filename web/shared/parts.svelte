@@ -4,9 +4,9 @@
   import Spinner from "./Spinner.svelte"
   import Sparkles from "@lucide/svelte/icons/sparkles"
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert"
-  import { DASHED, OUTLINE, VERDICTS, estimate, muted } from "./state/text.js"
-  import { app, api, attempt, showTip } from "./state/app.svelte.js"
-  import { panel, addListed } from "./state/panel.svelte.js"
+  import { DASHED, OUTLINE, VERDICTS, estimate, muted } from "../state/text.js"
+  import { app, api, attempt, showTip } from "../state/app.svelte.js"
+  import { panel, addListed } from "../state/panel.svelte.js"
 
   export { ai, busy, copyAlert, guess, stop, takenOut }
 </script>

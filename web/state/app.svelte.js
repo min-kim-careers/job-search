@@ -1,6 +1,6 @@
 // What the whole page shares: the server's status, requests to it, pop-ups and copying
 import { toast } from "svelte-sonner"
-import Notice from "../Notice.svelte"
+import Notice from "../shared/Notice.svelte"
 import { MediaQuery } from "svelte/reactivity"
 import { DASHED, OUTLINE, VERDICTS } from "./text.js"
 import { view, load } from "./view.svelte.js"

@@ -1,7 +1,7 @@
 <script>
   // The first-time setup, over the whole page until there is a profile. After that, Settings changes the same things. cv: the part that adds a resume, from the dashboard
   import { Button } from "$lib/ui/button"
-  import Spinner from "./Spinner.svelte"
+  import Spinner from "../shared/Spinner.svelte"
   import { untrack } from "svelte"
   import Sparkles from "@lucide/svelte/icons/sparkles"
   import About from "./About.svelte"

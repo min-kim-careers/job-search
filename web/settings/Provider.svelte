@@ -2,7 +2,7 @@
   // One AI and how to connect it, in Settings and the first-time setup. Whichever is picked runs the app. The free Gemini key is apart from this, and helps either one
   // Laid out like Cline's: pick the API Provider, then sign in. https://docs.cline.bot/provider-config/openai-codex
   import { Button } from "$lib/ui/button"
-  import Spinner from "./Spinner.svelte"
+  import Spinner from "../shared/Spinner.svelte"
   import Connect from "./Connect.svelte"
   let { picked = $bindable(), status, api, done, keys = $bindable(), copy, copied, save, remove } = $props()
   const RUN = "docker compose -f compose.dev.yml exec gemini "

@@ -8,13 +8,13 @@
   import Check from "@lucide/svelte/icons/check"
   import Clock from "@lucide/svelte/icons/clock"
   import Info from "@lucide/svelte/icons/info"
-  import { MARKS, OUTCOMES, SCORE, SOURCES, VERDICTS, adSite, ago, estimate, hasScore, isLink, muted, result, showPay, uses, where } from "./state/text.js"
-  import { app, copy, wide } from "./state/app.svelte.js"
-  import { view, decide } from "./state/view.svelte.js"
-  import { panel, DOCS, FORMS, cancelMatch, closeFeedback, mark, match, openForm, runHere, sendForm, unsure } from "./state/panel.svelte.js"
-  import { prefs, ENGINES, openSettings } from "./state/prefs.svelte.js"
-  import { use } from "./state/chat.svelte.js"
-  import { ai, busy, copyAlert, guess, takenOut } from "./parts.svelte"
+  import { MARKS, OUTCOMES, SCORE, SOURCES, VERDICTS, adSite, ago, estimate, hasScore, isLink, muted, result, showPay, uses, where } from "../state/text.js"
+  import { app, copy, wide } from "../state/app.svelte.js"
+  import { view, decide } from "../state/view.svelte.js"
+  import { panel, DOCS, FORMS, cancelMatch, closeFeedback, mark, match, openForm, runHere, sendForm, unsure } from "../state/panel.svelte.js"
+  import { prefs, ENGINES, openSettings } from "../state/prefs.svelte.js"
+  import { use } from "../state/chat.svelte.js"
+  import { ai, busy, copyAlert, guess, takenOut } from "../shared/parts.svelte"
 </script>
 
 {#snippet score()}

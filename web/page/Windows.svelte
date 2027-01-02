@@ -2,16 +2,16 @@
   // Every window over the page, and the first-time setup
   import { Button } from "$lib/ui/button"
   import { Dialog } from "bits-ui"
-  import Setup from "./Setup.svelte"
-  import SettingsWindow from "./Settings.svelte"
+  import Setup from "../settings/Setup.svelte"
+  import SettingsWindow from "../settings/Settings.svelte"
   import { diff, moved } from "./diff.js"
-  import Spinner from "./Spinner.svelte"
-  import WantsBox from "./WantsBox.svelte"
-  import { muted, uses } from "./state/text.js"
-  import { app, api, copy, run } from "./state/app.svelte.js"
-  import { panel, DOCS, download, isCopy, runHere, unsure } from "./state/panel.svelte.js"
-  import { prefs, ENGINES, clearCv, done, pickCv, saveBlocked, saveCv, saveWants } from "./state/prefs.svelte.js"
-  import { ai, busy, copyAlert, takenOut } from "./parts.svelte"
+  import Spinner from "../shared/Spinner.svelte"
+  import WantsBox from "../settings/WantsBox.svelte"
+  import { muted, uses } from "../state/text.js"
+  import { app, api, copy, run } from "../state/app.svelte.js"
+  import { panel, DOCS, download, isCopy, runHere, unsure } from "../state/panel.svelte.js"
+  import { prefs, ENGINES, clearCv, done, pickCv, saveBlocked, saveCv, saveWants } from "../state/prefs.svelte.js"
+  import { ai, busy, copyAlert, takenOut } from "../shared/parts.svelte"
 </script>
 
 {#snippet addBody()}

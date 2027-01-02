@@ -4,16 +4,16 @@
   import * as Item from "$lib/ui/item"
   import * as Sidebar from "$lib/ui/sidebar"
   import { Popover } from "bits-ui"
-  import Spinner from "./Spinner.svelte"
+  import Spinner from "../shared/Spinner.svelte"
   import ArrowUp from "@lucide/svelte/icons/arrow-up"
   import ChevronRight from "@lucide/svelte/icons/chevron-right"
   import X from "@lucide/svelte/icons/x"
-  import { muted, uses, when } from "./state/text.js"
-  import { app, setModel } from "./state/app.svelte.js"
-  import { view } from "./state/view.svelte.js"
-  import { panel } from "./state/panel.svelte.js"
-  import { chat, FEW, ask, boxKey, closeAsk, dropTag, openFound, useIdea } from "./state/chat.svelte.js"
-  import { ai } from "./parts.svelte"
+  import { muted, uses, when } from "../state/text.js"
+  import { app, setModel } from "../state/app.svelte.js"
+  import { view } from "../state/view.svelte.js"
+  import { panel } from "../state/panel.svelte.js"
+  import { chat, FEW, ask, boxKey, closeAsk, dropTag, openFound, useIdea } from "../state/chat.svelte.js"
+  import { ai } from "../shared/parts.svelte"
 </script>
 
 <!-- how much of the AI plan was used when the app last used it: the fullest of its limits, and all of them when you point at it -->

@@ -2,18 +2,18 @@
   // The list of jobs, its filters, and what can be done with the ticked ones
   import { Button } from "$lib/ui/button"
   import { DropdownMenu, ScrollArea } from "bits-ui"
-  import Spinner from "./Spinner.svelte"
+  import Spinner from "../shared/Spinner.svelte"
   import Check from "@lucide/svelte/icons/check"
   import Clock from "@lucide/svelte/icons/clock"
   import ChevronDown from "@lucide/svelte/icons/chevron-down"
   import ExternalLink from "@lucide/svelte/icons/external-link"
   import Minus from "@lucide/svelte/icons/minus"
   import X from "@lucide/svelte/icons/x"
-  import { OLD, ROW, SCORE, SOURCES, TABS, VERDICTS, ago, daysSince, estimate, hasScore, isLink, muted, result, showPay, tag, where } from "./state/text.js"
-  import { app, matchIds, showTip } from "./state/app.svelte.js"
-  import { view, FILTERS, NONE, canMatch, choices, leftOut, matchTicked, needsAd, picked, pill, setFilter, skipHere, skipTicked, tickAll, tickJob, toggle, untick, wheelAcross } from "./state/view.svelte.js"
-  import { panel, pick } from "./state/panel.svelte.js"
-  import { ai, busy, guess, stop } from "./parts.svelte"
+  import { OLD, ROW, SCORE, SOURCES, TABS, VERDICTS, ago, daysSince, estimate, hasScore, isLink, muted, result, showPay, tag, where } from "../state/text.js"
+  import { app, matchIds, showTip } from "../state/app.svelte.js"
+  import { view, FILTERS, NONE, canMatch, choices, leftOut, matchTicked, needsAd, picked, pill, setFilter, skipHere, skipTicked, tickAll, tickJob, toggle, untick, wheelAcross } from "../state/view.svelte.js"
+  import { panel, pick } from "../state/panel.svelte.js"
+  import { ai, busy, guess, stop } from "../shared/parts.svelte"
 </script>
 
 <!-- a thin line on the top edge of what is being worked on, over its border, so nothing moves. Material Design: a line attached to a container says the progress is about that container.

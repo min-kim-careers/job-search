@@ -1,4 +1,4 @@
-"""The setup screen (web/Setup.svelte): the keys, and a first draft of the profile. It shows by itself until there is a profile, and Settings changes the keys after that.
+"""The setup screen (web/settings/Setup.svelte): the keys, and a first draft of the profile. It shows by itself until there is a profile, and Settings changes the keys after that.
     python onboarding.py    get a token for your Claude plan"""
 import json
 import os
